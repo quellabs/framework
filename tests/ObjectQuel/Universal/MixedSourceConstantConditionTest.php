@@ -396,4 +396,58 @@
 			$this->assertSame($a, (int)$rows[0]['u.id']);
 			$this->assertSame(str_repeat('x', 300), $rows[0]['t.note']);
 		}
+
+		/**
+		 * Lists queries that project nothing from the database range, with how many JSON rows each user pairs with.
+		 * The conditions never reference the database range, since referencing it would add it to the projection.
+		 * @return array<string, array{string, int}>
+		 */
+		public static function unprojectedDatabaseRangeQueries(): array {
+			return [
+				'no condition'          => ['retrieve (j.tag)', 2],
+				'true constant'         => ['retrieve (j.tag) where 1 = 1', 2],
+				'false constant'        => ['retrieve (j.tag) where 1 = 2', 0],
+				'json condition'        => ['retrieve (j.tag) where j.flag = 1', 1]
+			];
+		}
+
+		/**
+		 * A database range that contributes rows but no projected values still multiplies the JSON rows by its row count.
+		 * @param string $retrieve Retrieve clause, optionally with a where clause
+		 * @param int $jsonRowsPerUser
+		 * @return void
+		 */
+		#[DataProvider('unprojectedDatabaseRangeQueries')]
+		public function testUnprojectedDatabaseRangeKeepsItsRowCount(string $retrieve, int $jsonRowsPerUser): void {
+			$userCount = (int)self::em()->getConnection()->execute('SELECT COUNT(*) AS c FROM users')->fetch('assoc')['c'];
+
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				range of j is {$this->jsonSource()}
+				{$retrieve}
+			");
+
+			$this->assertCount($userCount * $jsonRowsPerUser, $rows);
+
+			foreach ($rows as $row) {
+				$this->assertSame(['j.tag'], array_keys($row));
+			}
+		}
+
+		/**
+		 * A unique retrieve over an unprojected database range returns each JSON value once.
+		 * @return void
+		 */
+		public function testUniqueRetrieveOverUnprojectedDatabaseRange(): void {
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				range of j is {$this->jsonSource()}
+				retrieve unique (j.tag)
+			");
+
+			$tags = array_column($rows, 'j.tag');
+			sort($tags);
+
+			$this->assertSame(['flagset', 'nomatch'], $tags);
+		}
 	}
