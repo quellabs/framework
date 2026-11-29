@@ -52,6 +52,7 @@
 				'class replaces exact text' => ["u.username = 'Array[0]'", [10], []],
 				'escaped bracket member'    => ["u.username = 'a[\\]]b'", [5], []],
 				'leading dash member'       => ["u.username = 'a[-x]b'", [6], []],
+				'escaped dash member'       => ["u.username = 'a[x\\-y]b'", [6], []],
 				'caret is a member'         => ["u.username = 'a[^]b'", [7], []],
 				'open bracket member'       => ["u.username = 'a[\\[]b'", [8], []],
 				'escaped open bracket'      => ["u.username = 'a\\[b'", [8], []],
