@@ -448,4 +448,74 @@
 
 			$this->assertSame(['flagset', 'nomatch'], $tags);
 		}
+
+		/**
+		 * Lists constant conditions, with parameters, whose value may differ between SQL and PHP.
+		 * @return array<string, array{string, array<string, mixed>}>
+		 */
+		public static function crossStageConstants(): array {
+			return [
+				'false constant'                          => ['1 = 2', []],
+				'true constant'                           => ['2 = 2', []],
+				'string comparison with case difference'  => ['"abc" = "ABC"', []],
+				'division of integer literals'            => ['7 / 2 = 3', []],
+				'parameter comparison'                    => [':x = 1', ['x' => 1]],
+				'json parameter alongside'                => [':x = 2', ['x' => 1, 'f' => 1]]
+			];
+		}
+
+		/**
+		 * Returns whether the database considers a constant condition true, by filtering the two test users with it.
+		 * @param string $condition
+		 * @param array<string, mixed> $parameters
+		 * @return bool
+		 */
+		private function databaseConsidersTrue(string $condition, array $parameters): bool {
+			$a = $this->userIds[0];
+			$b = $this->userIds[1];
+
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				retrieve (u.id)
+				where (u.id = {$a} or u.id = {$b}) and {$condition}
+			", array_diff_key($parameters, ['f' => true]));
+
+			return count($rows) === 2;
+		}
+
+		/**
+		 * A constant inside an OR spanning the database and JSON is decided by SQL, matching a database-only query.
+		 * @param string $constant
+		 * @param array<string, mixed> $parameters
+		 * @return void
+		 */
+		#[DataProvider('crossStageConstants')]
+		public function testConstantInCrossStageOrFollowsDatabaseSemantics(string $constant, array $parameters): void {
+			$jsonCondition = isset($parameters['f']) ? 'j.flag = :f' : 'j.flag = 1';
+			$rows = $this->runMixedQuery($this->expandPlaceholders("(u.id = %A% or {$jsonCondition} or {$constant})"), $parameters);
+
+			// Without the constant, the OR keeps the first user's two pairs plus the second user's flagged pair
+			$this->assertCount($this->databaseConsidersTrue($constant, $parameters) ? 4 : 3, $rows);
+		}
+
+		/**
+		 * A parameter used only by the JSON stage isn't bound to the database stage's SQL, which doesn't contain it.
+		 * @return void
+		 */
+		public function testParameterUsedOnlyByJsonStage(): void {
+			$rows = $this->runMixedQuery('j.flag = :f', ['f' => 1]);
+
+			$this->assertCount(2, $rows);
+		}
+
+		/**
+		 * A constant under NOT inside a cross-stage condition is decided by SQL too.
+		 * @return void
+		 */
+		public function testConstantUnderNotInCrossStageCondition(): void {
+			$rows = $this->runMixedQuery($this->expandPlaceholders('not (u.id = %A% and (j.flag = 1 or 1 = 2))'));
+
+			// Only the first user's flagged pair is excluded
+			$this->assertCount(3, $rows);
+		}
 	}
