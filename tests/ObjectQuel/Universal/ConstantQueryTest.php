@@ -1,6 +1,7 @@
 <?php
 	
 	namespace Quellabs\ObjectQuel\Tests\Universal;
+	use PHPUnit\Framework\Attributes\DataProvider;
 	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
 	
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -16,7 +17,7 @@
 	 *
 	 * Coverage:
 	 *   - Semantic validation accepts rangeless queries (no "must have a range" error)
-	 *   - Always returns exactly one row, regardless of projection content
+	 *   - Always returns exactly one row, regardless of projection content, unless a where clause rejects it
 	 *   - Numeric and string literals (int, float, string, bool)
 	 *   - Arithmetic expressions (+, -, *, /, nested)
 	 *   - Parameters (:name bindings), including inside arithmetic
@@ -440,5 +441,42 @@
 			$this->assertNotNull($row);
 			$this->assertSame(7, $row['v']);
 			$this->assertNull($result->fetchRow()); // Only one row
+		}
+
+		// -------------------------------------------------------------------------
+		// Where clause — keeps or drops the single row
+		// -------------------------------------------------------------------------
+
+		/**
+		 * Lists where clauses with their parameters and whether the row survives.
+		 * @return array<string, array{string, array<string, mixed>, bool}>
+		 */
+		public static function whereConditions(): array {
+			return [
+				'false constant'           => ['1 = 2', [], false],
+				'true constant'            => ['2 = 2', [], true],
+				'false and true'           => ['1 = 2 and 2 = 2', [], false],
+				'false or true'            => ['1 = 2 or 2 = 2', [], true],
+				'parameter equal'          => [':x = 1', ['x' => 1], true],
+				'parameter unequal'        => [':x = 2', ['x' => 1], false]
+			];
+		}
+
+		/**
+		 * A where clause on a rangeless query keeps the single row when it holds and drops it otherwise.
+		 * @param string $condition
+		 * @param array<string, mixed> $parameters
+		 * @param bool $holds
+		 * @return void
+		 */
+		#[DataProvider('whereConditions')]
+		public function testWhereClauseFiltersTheSingleRow(string $condition, array $parameters, bool $holds): void {
+			$result = $this->em->executeQuery("retrieve(v = 1 + 1) where {$condition}", $parameters);
+
+			$this->assertCount($holds ? 1 : 0, $result);
+
+			if ($holds) {
+				$this->assertSame(2, $result[0]['v']);
+			}
 		}
 	}
