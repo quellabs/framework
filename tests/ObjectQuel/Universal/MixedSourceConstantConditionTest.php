@@ -44,8 +44,8 @@
 			$this->jsonPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mscc_test_{$pid}.json";
 
 			file_put_contents($this->jsonPath, json_encode([
-				['uid' => $this->userIds[0], 'tag' => 'nomatch', 'flag' => 0],
-				['uid' => $this->userIds[0], 'tag' => 'flagset', 'flag' => 1]
+				['uid' => $this->userIds[0], 'tag' => 'nomatch', 'flag' => 0, 'score' => 1.1, 'note' => str_repeat('x', 300)],
+				['uid' => $this->userIds[0], 'tag' => 'flagset', 'flag' => 1, 'score' => 2, 'note' => 'short']
 			]));
 		}
 
@@ -334,22 +334,22 @@
 
 		/**
 		 * Lists inner and outer conditions for a subquery range over the JSON source, with the pairs they must keep.
+		 * The empty-subquery case has no link: an empty temp table has no values to type its columns by.
 		 * @return array<string, array{string, string, int}>
 		 */
 		public static function tempTableConditions(): array {
 			return [
-				'no constant'                  => ['', '', 4],
+				'no constant'                  => ['', 'and u.id = t.uid', 2],
 				'false constant inside'        => ['where 1 = 2', '', 0],
-				'true constant inside'         => ['where 2 = 2', '', 4],
-				'json or false inside'         => ['where j.flag = 1 or 1 = 2', '', 2],
-				'false constant outside'       => ['', 'and 1 = 2', 0],
-				'true constant outside'        => ['', 'and 2 = 2', 4]
+				'true constant inside'         => ['where 2 = 2', 'and u.id = t.uid', 2],
+				'json or false inside'         => ['where j.flag = 1 or 1 = 2', 'and u.id = t.uid', 1],
+				'false constant outside'       => ['', 'and u.id = t.uid and 1 = 2', 0],
+				'true constant outside'        => ['', 'and u.id = t.uid and 2 = 2', 2]
 			];
 		}
 
 		/**
 		 * A constant condition filters inside and outside a subquery range that is materialized as a temp table.
-		 * The ranges are not linked: temp-table columns from JSON are VARCHAR, which PostgreSQL won't compare with an integer id.
 		 * @param string $innerWhere Where clause of the subquery over the JSON source
 		 * @param string $outerCondition Extra outer condition AND-ed with the user scope
 		 * @param int $expectedCount
@@ -372,5 +372,29 @@
 			");
 
 			$this->assertCount($expectedCount, $rows);
+		}
+
+		/**
+		 * Temp-table columns from JSON are typed by their values: integers link to an integer id,
+		 * mixed integers and floats compare at double precision, and strings may exceed 255 characters.
+		 * @return void
+		 */
+		public function testTempTableColumnsFromJsonAreTypedByTheirValues(): void {
+			$a = $this->userIds[0];
+			$b = $this->userIds[1];
+
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				range of t is (
+					range of j is {$this->jsonSource()}
+					retrieve (j.uid, j.score, j.note)
+				)
+				retrieve (u.id, t.note)
+				where (u.id = {$a} or u.id = {$b}) and u.id = t.uid and t.score = 1.1
+			");
+
+			$this->assertCount(1, $rows);
+			$this->assertSame($a, (int)$rows[0]['u.id']);
+			$this->assertSame(str_repeat('x', 300), $rows[0]['t.note']);
 		}
 	}

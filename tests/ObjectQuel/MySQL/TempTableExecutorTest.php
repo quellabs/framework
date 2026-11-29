@@ -12,6 +12,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstNumber;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeDatabase;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeDatabaseTempTable;
+	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeJsonSource;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRetrieve;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\IdentifierType;
 	use Quellabs\ObjectQuel\Planner\ExecutionPlan;
@@ -256,5 +257,58 @@
 			$result = self::em()->getConnection()->execute("SELECT 1 FROM `{$tableName}` LIMIT 1");
 
 			self::assertNull($result);
+		}
+
+		/**
+		 * Builds a `<range>.<field>` projected value over a JSON-source range.
+		 * @param string $outputName
+		 * @param string $field
+		 * @param AstRangeJsonSource $range
+		 * @return AstAlias
+		 */
+		private function jsonFieldValue(string $outputName, string $field, AstRangeJsonSource $range): AstAlias {
+			$base = new AstIdentifier($range->getName(), IdentifierType::EntityRoot);
+			$base->setRange($range);
+			$base->setNext(new AstIdentifier($field));
+
+			return new AstAlias($outputName, $base);
+		}
+
+		/**
+		 * JSON-source fields have no declared type, so each column is typed by the PHP kinds of its non-null values.
+		 * @return void
+		 */
+		public function testTypesJsonSourceFieldsByTheirValues(): void {
+			$range = new AstRangeJsonSource('j', 'unused.json');
+			$innerQuery = new AstRetrieve([], [$range], false);
+
+			foreach (['int_col', 'number_col', 'bool_col', 'string_col', 'mixed_col', 'null_col'] as $column) {
+				$innerQuery->addValue($this->jsonFieldValue($column, $column, $range));
+			}
+
+			$tableName = $this->nextTableName();
+			$tempTableRange = new AstRangeDatabaseTempTable('j_tmp', $innerQuery, $tableName);
+			$stage = new TempTableStage('stage', $tempTableRange, new ExecutionPlan());
+
+			$rows = [
+				['int_col' => 1, 'number_col' => 1.1, 'bool_col' => true, 'string_col' => str_repeat('x', 300), 'mixed_col' => 5, 'null_col' => null],
+				['int_col' => 2, 'number_col' => 2, 'bool_col' => false, 'string_col' => 'short', 'mixed_col' => '5', 'null_col' => null]
+			];
+
+			$this->executor->execute($stage, new ExecutionContext([], fn() => $rows));
+
+			$columns = $this->describeColumns($tableName);
+
+			self::assertSame('bigint', $columns['int_col']);
+			self::assertSame('double', $columns['number_col']);
+			self::assertSame('tinyint(1)', $columns['bool_col']);
+			self::assertSame('text', $columns['string_col']);
+			self::assertSame('varchar(255)', $columns['mixed_col']);
+			self::assertSame('varchar(255)', $columns['null_col']);
+
+			$inserted = $this->fetchAllAssoc("SELECT number_col, string_col FROM `{$tableName}` WHERE number_col = 1.1");
+
+			self::assertCount(1, $inserted);
+			self::assertSame(str_repeat('x', 300), $this->scalarToString($inserted[0]['string_col']));
 		}
 	}
