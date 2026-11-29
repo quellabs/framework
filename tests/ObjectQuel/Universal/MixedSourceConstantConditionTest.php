@@ -509,6 +509,31 @@
 		}
 
 		/**
+		 * Lists cross-stage conditions around a constant SQL evaluates to NULL, with the pairs they must keep.
+		 * @return array<string, array{string, int}>
+		 */
+		public static function unknownConstantConditions(): array {
+			return [
+				'unknown in or'               => ['(j.flag = 1 or null = 1)', 2],
+				'not around unknown in or'    => ['not (j.flag = 1 or null = 1)', 0],
+				'not around unknown in and'   => ['not (j.flag = 0 and null = 1)', 2]
+			];
+		}
+
+		/**
+		 * A constant that SQL evaluates to NULL stays unknown in memory: NOT around it doesn't turn it into true.
+		 * @param string $condition
+		 * @param int $expectedCount
+		 * @return void
+		 */
+		#[DataProvider('unknownConstantConditions')]
+		public function testUnknownConstantInCrossStageConditionStaysUnknown(string $condition, int $expectedCount): void {
+			$rows = $this->runMixedQuery($condition);
+
+			$this->assertCount($expectedCount, $rows);
+		}
+
+		/**
 		 * A constant under NOT inside a cross-stage condition is decided by SQL too.
 		 * @return void
 		 */
