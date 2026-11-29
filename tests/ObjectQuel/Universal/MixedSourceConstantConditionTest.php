@@ -334,13 +334,12 @@
 
 		/**
 		 * Lists inner and outer conditions for a subquery range over the JSON source, with the pairs they must keep.
-		 * The empty-subquery case has no link: an empty temp table has no values to type its columns by.
 		 * @return array<string, array{string, string, int}>
 		 */
 		public static function tempTableConditions(): array {
 			return [
 				'no constant'                  => ['', 'and u.id = t.uid', 2],
-				'false constant inside'        => ['where 1 = 2', '', 0],
+				'false constant inside'        => ['where 1 = 2', 'and u.id = t.uid', 0],
 				'true constant inside'         => ['where 2 = 2', 'and u.id = t.uid', 2],
 				'json or false inside'         => ['where j.flag = 1 or 1 = 2', 'and u.id = t.uid', 1],
 				'false constant outside'       => ['', 'and u.id = t.uid and 1 = 2', 0],
