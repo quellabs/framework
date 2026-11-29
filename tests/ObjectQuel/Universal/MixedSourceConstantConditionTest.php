@@ -374,8 +374,7 @@
 		}
 
 		/**
-		 * Temp-table columns from JSON are typed by their values: integers link to an integer id,
-		 * mixed integers and floats compare at double precision, and strings may exceed 255 characters.
+		 * Temp-table JSON columns are typed by their values: integer ids link, numbers compare at double precision, long strings fit.
 		 * @return void
 		 */
 		public function testTempTableColumnsFromJsonAreTypedByTheirValues(): void {
@@ -398,8 +397,7 @@
 		}
 
 		/**
-		 * Lists queries that project nothing from the database range, with how many JSON rows each user pairs with.
-		 * The conditions never reference the database range, since referencing it would add it to the projection.
+		 * Lists queries projecting nothing from the database range (none reference it), with the JSON rows each user pairs with.
 		 * @return array<string, array{string, int}>
 		 */
 		public static function unprojectedDatabaseRangeQueries(): array {
