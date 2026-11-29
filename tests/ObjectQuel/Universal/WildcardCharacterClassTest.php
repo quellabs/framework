@@ -27,7 +27,8 @@
 				9  => 'x7',
 				10 => 'Array0',
 				11 => 'a.b',
-				12 => "line\nA"
+				12 => "line\nA",
+				13 => 'a/b'
 			];
 
 			foreach ($usernames as $id => $username) {
@@ -56,8 +57,9 @@
 				'escaped open bracket'      => ["u.username = 'a\\[b'", [8], []],
 				'all special members'       => ["u.username = 'a[\\]^-]b'", [5, 6, 7], []],
 				'dot stays literal'         => ["u.username = 'a.[b]'", [11], []],
+				'slash member'              => ["u.username = 'a[/x]b'", [13], []],
 				'star spans newline'        => ["u.username = 'line*[A]'", [12], []],
-				'negated'                   => ["u.username <> 'x[0-9]'", [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12], []],
+				'negated'                   => ["u.username <> 'x[0-9]'", [1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13], []],
 				'computed operand'          => ["concat(u.username, '!') = 'x[0-9]!'", [9], []]
 			];
 		}

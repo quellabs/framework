@@ -67,6 +67,15 @@
 		}
 
 		/**
+		 * A / class member is escaped in the regex body so it fits a /-delimited PHP pattern, but stays bare in T-SQL LIKE.
+		 * @return void
+		 */
+		public function testSlashClassMemberIsEscapedOnlyInRegexBody(): void {
+			$this->assertSame('a[\\/b]c', WildcardPattern::toRegexBody($this->literal("'a[/b]c'")));
+			$this->assertSame('a[/b]c', WildcardPattern::toSqlServerLike($this->literal("'a[/b]c'")));
+		}
+
+		/**
 		 * GLOB has no escape character: specials go in one-member classes and letters match both cases.
 		 * @return void
 		 */

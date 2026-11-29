@@ -63,6 +63,8 @@
 				'caret does not negate'   => ["'a[^]b'", 'axb', false],
 				'escaped bracket member'  => ["'a[\\]]b'", 'a]b', true],
 				'regex metachar literal'  => ["'a.[b]'", 'axb', false],
+				'slash member'            => ["'a[/b]c'", 'a/c', true],
+				'slash member rejects'    => ["'a[/b]c'", 'axc', false],
 				'multibyte member'        => ["'[é]?'", 'éa', true],
 				'star spans newline'      => ["'*[A]'", "x\nA", true],
 				'strict end of value'     => ["'*[A]'", "A\n", false],
