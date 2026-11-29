@@ -32,7 +32,7 @@
 		}
 
 		/**
-		 * Inserts two lower-case users and writes a two-row JSON fixture.
+		 * Inserts two lower-case users and writes a two-row JSON fixture whose rows both link to the first user.
 		 * @return void
 		 */
 		protected function setUp(): void {
@@ -44,8 +44,8 @@
 			$this->jsonPath = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "mscc_test_{$pid}.json";
 
 			file_put_contents($this->jsonPath, json_encode([
-				['tag' => 'nomatch', 'flag' => 0],
-				['tag' => 'flagset', 'flag' => 1]
+				['uid' => $this->userIds[0], 'tag' => 'nomatch', 'flag' => 0],
+				['uid' => $this->userIds[0], 'tag' => 'flagset', 'flag' => 1]
 			]));
 		}
 
@@ -93,20 +93,21 @@
 		}
 
 		/**
-		 * Runs a query over the test users cross-joined with the JSON fixture.
-		 * @param string $condition Quel condition AND-ed with the user scope
+		 * Returns the JSON fixture path quoted for a json_source() call.
+		 * @return string
+		 */
+		private function jsonSource(): string {
+			return "json_source('" . addslashes($this->jsonPath) . "')";
+		}
+
+		/**
+		 * Runs a query and returns its rows as a list.
+		 * @param string $query
+		 * @param array<string, mixed> $parameters
 		 * @return array<int, array<string, mixed>>
 		 */
-		private function runMixedQuery(string $condition): array {
-			$a = $this->userIds[0];
-			$b = $this->userIds[1];
-
-			$result = self::em()->executeQuery("
-				range of u is App\\Entities\\UserEntity
-				range of j is json_source('" . addslashes($this->jsonPath) . "')
-				retrieve (u.id, j.tag)
-				where (u.id = {$a} or u.id = {$b}) and {$condition}
-			");
+		private function fetchRows(string $query, array $parameters = []): array {
+			$result = self::em()->executeQuery($query, $parameters);
 
 			$this->assertNotNull($result);
 
@@ -117,6 +118,24 @@
 			}
 
 			return $rows;
+		}
+
+		/**
+		 * Runs a query over the test users combined with the JSON fixture.
+		 * @param string $condition Quel condition AND-ed with the user scope
+		 * @param array<string, mixed> $parameters
+		 * @return array<int, array<string, mixed>>
+		 */
+		private function runMixedQuery(string $condition, array $parameters = []): array {
+			$a = $this->userIds[0];
+			$b = $this->userIds[1];
+
+			return $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				range of j is {$this->jsonSource()}
+				retrieve (u.id, j.tag)
+				where (u.id = {$a} or u.id = {$b}) and {$condition}
+			", $parameters);
 		}
 
 		/**
@@ -204,22 +223,154 @@
 		 */
 		#[DataProvider('jsonOnlyConditions')]
 		public function testConstantConditionInJsonOnlyQuery(string $condition, array $expectedTags): void {
-			$result = self::em()->executeQuery("
-				range of j is json_source('" . addslashes($this->jsonPath) . "')
+			$rows = $this->fetchRows("
+				range of j is {$this->jsonSource()}
 				retrieve (j.tag)
 				where {$condition}
 			");
 
-			$this->assertNotNull($result);
-
-			$tags = [];
-
-			foreach ($result as $row) {
-				$tags[] = $row['j.tag'];
-			}
-
+			$tags = array_column($rows, 'j.tag');
 			sort($tags);
 
 			$this->assertSame($expectedTags, $tags);
+		}
+
+		/**
+		 * Lists conditions that link users to JSON rows, with the number of pairs they must keep.
+		 * @return array<string, array{string, int}>
+		 */
+		public static function joinedConditions(): array {
+			return [
+				'left join'                          => ['u.id = j.uid', 2],
+				'left join and false constant'       => ['u.id = j.uid and 1 = 2', 0],
+				'left join and true constant'        => ['u.id = j.uid and 2 = 2', 2],
+				'left join and json or false const'  => ['u.id = j.uid and (j.flag = 1 or 1 = 2)', 1],
+				'inner join'                         => ['u.id = j.uid and j.flag = 1', 1],
+				'inner join and false constant'      => ['u.id = j.uid and j.flag = 1 and 1 = 2', 0],
+				'inner join and true constant'       => ['u.id = j.uid and j.flag = 1 and 2 = 2', 1]
+			];
+		}
+
+		/**
+		 * A constant condition filters a mixed query whose ranges are linked by a join condition.
+		 * @param string $condition
+		 * @param int $expectedCount
+		 * @return void
+		 */
+		#[DataProvider('joinedConditions')]
+		public function testConstantConditionInJoinedMixedQuery(string $condition, int $expectedCount): void {
+			$rows = $this->runMixedQuery($condition);
+
+			$this->assertCount($expectedCount, $rows);
+		}
+
+		/**
+		 * Lists parameter-only conditions with their parameters and whether they hold.
+		 * @return array<string, array{string, array<string, mixed>, bool}>
+		 */
+		public static function parameterConditions(): array {
+			return [
+				'integer parameter equal'     => [':x = 1', ['x' => 1], true],
+				'integer parameter unequal'   => [':x = 2', ['x' => 1], false],
+				'float parameter equal'       => [':x = 1.5', ['x' => 1.5], true],
+				'float parameter unequal'     => [':x = 2.5', ['x' => 1.5], false],
+				'string parameter equal'      => [':x = "abc"', ['x' => 'abc'], true],
+				'string parameter unequal'    => [':x = "abd"', ['x' => 'abc'], false]
+			];
+		}
+
+		/**
+		 * A condition on parameters only filters a database-only query.
+		 * @param string $condition
+		 * @param array<string, mixed> $parameters
+		 * @param bool $holds
+		 * @return void
+		 */
+		#[DataProvider('parameterConditions')]
+		public function testParameterConditionInDatabaseOnlyQuery(string $condition, array $parameters, bool $holds): void {
+			$a = $this->userIds[0];
+			$b = $this->userIds[1];
+
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				retrieve (u.id)
+				where (u.id = {$a} or u.id = {$b}) and {$condition}
+			", $parameters);
+
+			$this->assertCount($holds ? 2 : 0, $rows);
+		}
+
+		/**
+		 * A condition on parameters only filters a mixed query.
+		 * @param string $condition
+		 * @param array<string, mixed> $parameters
+		 * @param bool $holds
+		 * @return void
+		 */
+		#[DataProvider('parameterConditions')]
+		public function testParameterConditionInMixedQuery(string $condition, array $parameters, bool $holds): void {
+			$rows = $this->runMixedQuery($condition, $parameters);
+
+			$this->assertCount($holds ? 4 : 0, $rows);
+		}
+
+		/**
+		 * A condition on parameters only filters a JSON-only query.
+		 * @param string $condition
+		 * @param array<string, mixed> $parameters
+		 * @param bool $holds
+		 * @return void
+		 */
+		#[DataProvider('parameterConditions')]
+		public function testParameterConditionInJsonOnlyQuery(string $condition, array $parameters, bool $holds): void {
+			$rows = $this->fetchRows("
+				range of j is {$this->jsonSource()}
+				retrieve (j.tag)
+				where {$condition}
+			", $parameters);
+
+			$this->assertCount($holds ? 2 : 0, $rows);
+		}
+
+		/**
+		 * Lists inner and outer conditions for a subquery range over the JSON source, with the pairs they must keep.
+		 * @return array<string, array{string, string, int}>
+		 */
+		public static function tempTableConditions(): array {
+			return [
+				'no constant'                  => ['', '', 4],
+				'false constant inside'        => ['where 1 = 2', '', 0],
+				'true constant inside'         => ['where 2 = 2', '', 4],
+				'json or false inside'         => ['where j.flag = 1 or 1 = 2', '', 2],
+				'false constant outside'       => ['', 'and 1 = 2', 0],
+				'true constant outside'        => ['', 'and 2 = 2', 4]
+			];
+		}
+
+		/**
+		 * A constant condition filters inside and outside a subquery range that is materialized as a temp table.
+		 * The ranges are not linked: temp-table columns from JSON are VARCHAR, which PostgreSQL won't compare with an integer id.
+		 * @param string $innerWhere Where clause of the subquery over the JSON source
+		 * @param string $outerCondition Extra outer condition AND-ed with the user scope
+		 * @param int $expectedCount
+		 * @return void
+		 */
+		#[DataProvider('tempTableConditions')]
+		public function testConstantConditionWithTempTableRange(string $innerWhere, string $outerCondition, int $expectedCount): void {
+			$a = $this->userIds[0];
+			$b = $this->userIds[1];
+
+			$rows = $this->fetchRows("
+				range of u is App\\Entities\\UserEntity
+				range of t is (
+					range of j is {$this->jsonSource()}
+					retrieve (j.uid, j.tag, j.flag)
+					{$innerWhere}
+				)
+				retrieve (u.id, t.tag)
+				where (u.id = {$a} or u.id = {$b}) {$outerCondition}
+			");
+
+			$this->assertCount($expectedCount, $rows);
 		}
 	}
