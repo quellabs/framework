@@ -220,8 +220,12 @@ implementation.
     parameter + return type docs. Even when the comment merely restates the code.
 -   Start every PHP docblock above a class or function/method with `/**` on
     its own line. Put the summary and each `@param`, `@return`, or other tag
-    on a following ` * ` line. Never put text on the opening line. This does
-    not apply to property docblocks, which may stay a single-line `/** ... */`.
+    on a following ` * ` line. Never put text on the opening line.
+-   Keep the summary of a function/method docblock to 1-3 lines, followed by
+    its tags.
+-   Write every class property docblock as a single line, e.g.
+    `/** @var string[] Names of the created tables */`. Never use a
+    multi-line docblock for a property.
 -   Document non-obvious business rules, constraints, side effects,
     workarounds, and important edge cases when they cannot be adequately
     expressed through the code itself.
