@@ -218,6 +218,30 @@
 			$this->assertArrayNotHasKey('idx_reference', self::em()->getConnection()->getIndexes($tableName));
 		}
 
+		/**
+		 * Replacing the index a foreign key relies on: the new index is added
+		 * before the old one is dropped, as declared. MySQL refuses to drop
+		 * an index a foreign key still needs (1553), so the drop may not run
+		 * ahead of the add.
+		 * @return void
+		 */
+		public function testReplacesAnIndexAForeignKeyReliesOn(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+
+			$this->createInnoDbTable($referencedTable, 'id INT PRIMARY KEY');
+			$this->createInnoDbTable($tableName, 'id INT PRIMARY KEY, relation_id INT NOT NULL, type VARCHAR(8) NOT NULL, number VARCHAR(50) NOT NULL, UNIQUE KEY uniq_old (relation_id, type, number)');
+			$this->createdTables = [$tableName, $referencedTable];
+			self::em()->executeQuery("alter {$tableName} (add foreign key (relation_id) references {$referencedTable} (id))");
+
+			$result = self::em()->executeQuery("alter {$tableName} (add unique index uniq_new (relation_id, number), drop index uniq_old)");
+
+			$this->assertNull($result);
+			$indexes = self::em()->getConnection()->getIndexes($tableName);
+			$this->assertArrayHasKey('uniq_new', $indexes);
+			$this->assertArrayNotHasKey('uniq_old', $indexes);
+		}
+
 		public function testRejectsAddingAColumnThatAlreadyExists(): void {
 			$tableName = $this->nextTableName();
 			$this->createTargetTable($tableName);
@@ -364,5 +388,90 @@
 
 			$this->assertNull($result);
 			$this->assertArrayNotHasKey("fk_{$tableName}_author_id", self::em()->getConnection()->getForeignKeys($tableName));
+		}
+
+		/**
+		 * A child table with a parent_id column, an index on it and a foreign
+		 * key that relies on that index.
+		 * @param string $referencedTable
+		 * @param string $tableName
+		 * @return void
+		 */
+		private function createRelation(string $referencedTable, string $tableName): void {
+			$this->createInnoDbTable($referencedTable, 'id INT PRIMARY KEY');
+			$this->createInnoDbTable($tableName, 'id INT PRIMARY KEY, parent_id INT NOT NULL, KEY idx_parent (parent_id)');
+			$this->createdTables = [$tableName, $referencedTable];
+			self::em()->executeQuery("alter {$tableName} (add foreign key (parent_id) references {$referencedTable} (id))");
+		}
+
+		/**
+		 * Removing a relation in one statement: the foreign key goes first, then
+		 * the index it relied on, then the column, in whatever order written.
+		 * @return void
+		 */
+		public function testRemovesARelationInOneAlter(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+			$this->createRelation($referencedTable, $tableName);
+
+			$result = self::em()->executeQuery("alter {$tableName} (drop index idx_parent, drop parent_id, drop foreign key (parent_id))");
+
+			$this->assertNull($result);
+			$connection = self::em()->getConnection();
+			$this->assertArrayNotHasKey('parent_id', $connection->getColumns($tableName));
+			$this->assertArrayNotHasKey('idx_parent', $connection->getIndexes($tableName));
+			$this->assertSame([], $connection->getForeignKeys($tableName));
+		}
+
+		/**
+		 * Adding a relation in one statement: the foreign key comes last and
+		 * uses the index added with it, so MySQL keeps no index of its own.
+		 * @return void
+		 */
+		public function testAddsARelationInOneAlter(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+			$this->createInnoDbTable($referencedTable, 'id INT PRIMARY KEY');
+			$this->createInnoDbTable($tableName, 'id INT PRIMARY KEY');
+			$this->createdTables = [$tableName, $referencedTable];
+
+			$result = self::em()->executeQuery("alter {$tableName} (add foreign key (parent_id) references {$referencedTable} (id), add index idx_parent (parent_id), add parent_id = integer)");
+
+			$this->assertNull($result);
+			$connection = self::em()->getConnection();
+			$this->assertSame(['idx_parent'], array_keys($connection->getIndexes($tableName)));
+			$this->assertArrayHasKey("fk_{$tableName}_parent_id", $connection->getForeignKeys($tableName));
+		}
+
+		/**
+		 * Redefining the index a foreign key relies on, under the same name:
+		 * on MySQL one statement, so the foreign key never lacks an index.
+		 * @return void
+		 */
+		public function testRedefinesAnIndexAForeignKeyReliesOn(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+			$this->createRelation($referencedTable, $tableName);
+
+			$result = self::em()->executeQuery("alter {$tableName} (drop index idx_parent, add unique index idx_parent (parent_id))");
+
+			$this->assertNull($result);
+			$this->assertSame('unique', self::em()->getConnection()->getIndexes($tableName)['idx_parent']['type']);
+		}
+
+		/**
+		 * Dropping a foreign key together with the index it relied on.
+		 * @return void
+		 */
+		public function testDropsAForeignKeyAndTheIndexItReliedOn(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+			$this->createRelation($referencedTable, $tableName);
+
+			$result = self::em()->executeQuery("alter {$tableName} (drop index idx_parent, drop foreign key (parent_id))");
+
+			$this->assertNull($result);
+			$this->assertArrayNotHasKey('idx_parent', self::em()->getConnection()->getIndexes($tableName));
+			$this->assertSame([], self::em()->getConnection()->getForeignKeys($tableName));
 		}
 	}

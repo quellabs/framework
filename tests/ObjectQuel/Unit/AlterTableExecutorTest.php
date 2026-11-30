@@ -237,9 +237,12 @@
 			);
 		}
 
-		public function testDropIndexOperationsRunBeforeColumnOperationsRegardlessOfDeclarationOrder(): void {
+		public function testDropOfAnIndexOnADroppedColumnRunsBeforeTheColumnChanges(): void {
 			$capturedSql = [];
 			$connection = $this->mockConnection($capturedSql);
+			$connection->method('getIndexes')->willReturn([
+				'idx_view_count' => ['type' => 'index', 'columns' => ['view_count'], 'length' => null]
+			]);
 
 			// Dropping a column removes (MySQL) or blocks (SQLite, SQL Server)
 			// its index, so the index drop must run first; a new index still
@@ -260,6 +263,92 @@
 				],
 				$capturedSql
 			);
+		}
+
+		public function testOtherIndexOperationsKeepTheirDeclaredOrder(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+			$connection->expects(self::never())->method('getIndexes');
+
+			// Replacing an index a foreign key relies on: the new index has to
+			// exist before the old one goes, so the add runs first, as declared.
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('mysql')))->execute($this->parse('
+				alter Posts (
+					add unique index uniq_new (title),
+					drop index uniq_old
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(
+				[
+					'CREATE UNIQUE INDEX `uniq_new` ON `Posts` (`title`)',
+					'DROP INDEX `uniq_old` ON `Posts`',
+				],
+				$capturedSql
+			);
+		}
+
+		public function testSubOperationsRunInFivePhasesRegardlessOfDeclarationOrder(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+			$connection->method('getIndexes')->willReturn([
+				'idx_view_count' => ['type' => 'index', 'columns' => ['view_count'], 'length' => null],
+				'idx_old'        => ['type' => 'index', 'columns' => ['title'], 'length' => null]
+			]);
+
+			// Foreign key drops, drops of indexes on dropped columns, column
+			// changes, the other index operations as declared, foreign key adds.
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('mysql')))->execute($this->parse('
+				alter Posts (
+					add foreign key (author_id) references Authors (id),
+					add index idx_title (title),
+					drop index idx_view_count,
+					drop view_count,
+					drop index idx_old,
+					drop foreign key (editor_id)
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` DROP FOREIGN KEY `fk_Posts_editor_id`',
+					'DROP INDEX `idx_view_count` ON `Posts`',
+					'ALTER TABLE `Posts` DROP COLUMN `view_count`',
+					'CREATE INDEX `idx_title` ON `Posts` (`title`)',
+					'DROP INDEX `idx_old` ON `Posts`',
+					'ALTER TABLE `Posts` ADD CONSTRAINT `fk_Posts_author_id` FOREIGN KEY (`author_id`) REFERENCES `Authors` (`id`) ON DELETE RESTRICT ON UPDATE NO ACTION',
+				],
+				$capturedSql
+			);
+		}
+
+		public function testRedefiningAnIndexIsOneStatementOnMysql(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('mysql')))->execute($this->parse('
+				alter Posts (
+					drop index idx_title,
+					add unique index idx_title (title)
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(['ALTER TABLE `Posts` DROP INDEX `idx_title`, ADD UNIQUE INDEX `idx_title` (`title`)'], $capturedSql);
+		}
+
+		public function testRedefiningAnIndexStaysTwoStatementsElsewhere(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+
+			// Elsewhere a foreign key needs no index of its own.
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('pgsql')))->execute($this->parse('
+				alter Posts (
+					drop index idx_title,
+					add unique index idx_title (title)
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(['DROP INDEX "idx_title"', 'CREATE UNIQUE INDEX "idx_title" ON "Posts" ("title")'], $capturedSql);
 		}
 
 		public function testStopsAtTheFirstFailingStatement(): void {
