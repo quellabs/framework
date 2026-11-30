@@ -199,6 +199,25 @@
 			$this->assertArrayHasKey('idx_view_count', $indexes);
 		}
 
+		/**
+		 * The shape a generated down() takes when it reverts an added,
+		 * indexed column: the column drop declared before its index drop.
+		 * MySQL removes the index along with its last column, so the index
+		 * drop has to run first.
+		 * @return void
+		 */
+		public function testDropsAnIndexedColumnWithItsIndexDeclaredAfterIt(): void {
+			$tableName = $this->nextTableName();
+			$this->createTargetTable($tableName, 'id = integer identity, reference = string(64) nullable, primary key (id)');
+			self::em()->executeQuery("alter {$tableName} (add index idx_reference (reference))");
+
+			$result = self::em()->executeQuery("alter {$tableName} (drop reference, drop index idx_reference)");
+
+			$this->assertNull($result);
+			$this->assertArrayNotHasKey('reference', self::em()->getConnection()->getColumns($tableName));
+			$this->assertArrayNotHasKey('idx_reference', self::em()->getConnection()->getIndexes($tableName));
+		}
+
 		public function testRejectsAddingAColumnThatAlreadyExists(): void {
 			$tableName = $this->nextTableName();
 			$this->createTargetTable($tableName);
