@@ -218,6 +218,30 @@
 			$this->assertArrayNotHasKey('idx_reference', self::em()->getConnection()->getIndexes($tableName));
 		}
 
+		/**
+		 * Replacing the index a foreign key relies on: the new index is added
+		 * before the old one is dropped, as declared. MySQL refuses to drop
+		 * an index a foreign key still needs (1553), so the drop may not run
+		 * ahead of the add.
+		 * @return void
+		 */
+		public function testReplacesAnIndexAForeignKeyReliesOn(): void {
+			$referencedTable = $this->nextTableName();
+			$tableName = $this->nextTableName();
+
+			$this->createInnoDbTable($referencedTable, 'id INT PRIMARY KEY');
+			$this->createInnoDbTable($tableName, 'id INT PRIMARY KEY, relation_id INT NOT NULL, type VARCHAR(8) NOT NULL, number VARCHAR(50) NOT NULL, UNIQUE KEY uniq_old (relation_id, type, number)');
+			$this->createdTables = [$tableName, $referencedTable];
+			self::em()->executeQuery("alter {$tableName} (add foreign key (relation_id) references {$referencedTable} (id))");
+
+			$result = self::em()->executeQuery("alter {$tableName} (add unique index uniq_new (relation_id, number), drop index uniq_old)");
+
+			$this->assertNull($result);
+			$indexes = self::em()->getConnection()->getIndexes($tableName);
+			$this->assertArrayHasKey('uniq_new', $indexes);
+			$this->assertArrayNotHasKey('uniq_old', $indexes);
+		}
+
 		public function testRejectsAddingAColumnThatAlreadyExists(): void {
 			$tableName = $this->nextTableName();
 			$this->createTargetTable($tableName);

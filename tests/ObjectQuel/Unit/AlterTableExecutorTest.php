@@ -237,9 +237,12 @@
 			);
 		}
 
-		public function testDropIndexOperationsRunBeforeColumnOperationsRegardlessOfDeclarationOrder(): void {
+		public function testDropOfAnIndexOnADroppedColumnRunsBeforeTheColumnChanges(): void {
 			$capturedSql = [];
 			$connection = $this->mockConnection($capturedSql);
+			$connection->method('getIndexes')->willReturn([
+				'idx_view_count' => ['type' => 'index', 'columns' => ['view_count'], 'length' => null]
+			]);
 
 			// Dropping a column removes (MySQL) or blocks (SQLite, SQL Server)
 			// its index, so the index drop must run first; a new index still
@@ -257,6 +260,29 @@
 					'DROP INDEX `idx_view_count` ON `Posts`',
 					'ALTER TABLE `Posts` DROP COLUMN `view_count`',
 					'CREATE INDEX `idx_title` ON `Posts` (`title`)',
+				],
+				$capturedSql
+			);
+		}
+
+		public function testOtherIndexOperationsKeepTheirDeclaredOrder(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+			$connection->expects(self::never())->method('getIndexes');
+
+			// Replacing an index a foreign key relies on: the new index has to
+			// exist before the old one goes, so the add runs first, as declared.
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('mysql')))->execute($this->parse('
+				alter Posts (
+					add unique index uniq_new (title),
+					drop index uniq_old
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(
+				[
+					'CREATE UNIQUE INDEX `uniq_new` ON `Posts` (`title`)',
+					'DROP INDEX `uniq_old` ON `Posts`',
 				],
 				$capturedSql
 			);
