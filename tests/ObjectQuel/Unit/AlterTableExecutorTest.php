@@ -237,6 +237,31 @@
 			);
 		}
 
+		public function testDropIndexOperationsRunBeforeColumnOperationsRegardlessOfDeclarationOrder(): void {
+			$capturedSql = [];
+			$connection = $this->mockConnection($capturedSql);
+
+			// Dropping a column removes (MySQL) or blocks (SQLite, SQL Server)
+			// its index, so the index drop must run first; a new index still
+			// runs last, after the column it may need.
+			(new AlterTableExecutor($connection, new FakePlatformCapabilities('mysql')))->execute($this->parse('
+				alter Posts (
+					drop view_count,
+					add index idx_title (title),
+					drop index idx_view_count
+				)
+			'), new ExecutionContext([]));
+
+			self::assertSame(
+				[
+					'DROP INDEX `idx_view_count` ON `Posts`',
+					'ALTER TABLE `Posts` DROP COLUMN `view_count`',
+					'CREATE INDEX `idx_title` ON `Posts` (`title`)',
+				],
+				$capturedSql
+			);
+		}
+
 		public function testStopsAtTheFirstFailingStatement(): void {
 			$connection = $this->createMock(DatabaseAdapter::class);
 			$callCount = 0;
