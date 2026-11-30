@@ -13,22 +13,18 @@
 	use Quellabs\ObjectQuel\Tests\Support\FkTestSupport;
 
 	/**
-	 * Drops an indexed column and its index in one `alter` statement, running
-	 * AlterTableExecutor's compiled statements against a real SQLite
-	 * connection. SQLite refuses to drop a column an index still covers, so
-	 * this only succeeds when the index drop runs before the column drop,
-	 * whatever their declared order — the shape a generated migration's
-	 * down() takes when it reverts an added, indexed column. Runs
-	 * compileSql() rather than execute(): execute()'s binding check scans
-	 * triggers, which the SQLite adapter does not support.
+	 * Drops an indexed column and its index in one `alter` statement through
+	 * AlterTableExecutor against a real SQLite connection. SQLite refuses to
+	 * drop a column an index still covers, so this only succeeds when the
+	 * index drop runs before the column drop, whatever their declared order —
+	 * the shape a generated migration's down() takes when it reverts an
+	 * added, indexed column.
 	 */
 	class AlterTableDropIndexedColumnSqliteTest extends TestCase {
 		use FkTestSupport;
 
 		/**
-		 * Parses an `alter` statement, compiles it through AlterTableExecutor
-		 * and runs the statements in order, failing on the first one the
-		 * database refuses.
+		 * Parses and runs an `alter` statement through AlterTableExecutor.
 		 * @param DatabaseAdapter $adapter
 		 * @param string $quel
 		 * @return void
@@ -37,9 +33,7 @@
 			$ast = (new Parser(new Lexer($quel), $this->makeFkEntityStore()))->parse();
 			self::assertInstanceOf(AstAlterTable::class, $ast);
 
-			foreach ((new AlterTableExecutor($adapter, new PlatformCapabilities($adapter)))->compileSql($ast) as $statement) {
-				self::assertNotNull($adapter->execute($statement), $statement . ': ' . $adapter->getLastErrorMessage());
-			}
+			(new AlterTableExecutor($adapter, new PlatformCapabilities($adapter)))->execute($ast, new ExecutionContext([]));
 		}
 
 		/**
