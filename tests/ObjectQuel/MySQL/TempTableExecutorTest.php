@@ -12,6 +12,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstNumber;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeDatabase;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeDatabaseTempTable;
+	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeJsonSource;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRetrieve;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\IdentifierType;
 	use Quellabs\ObjectQuel\Planner\ExecutionPlan;
@@ -256,5 +257,120 @@
 			$result = self::em()->getConnection()->execute("SELECT 1 FROM `{$tableName}` LIMIT 1");
 
 			self::assertNull($result);
+		}
+
+		/**
+		 * Builds a `<range>.<field>` projected value over a JSON-source range.
+		 * @param string $outputName
+		 * @param string $field
+		 * @param AstRangeJsonSource $range
+		 * @return AstAlias
+		 */
+		private function jsonFieldValue(string $outputName, string $field, AstRangeJsonSource $range): AstAlias {
+			$base = new AstIdentifier($range->getName(), IdentifierType::EntityRoot);
+			$base->setRange($range);
+			$base->setNext(new AstIdentifier($field));
+
+			return new AstAlias($outputName, $base);
+		}
+
+		/**
+		 * Writes the rows as a JSON source file, removed again by the caller.
+		 * @param list<array<string, mixed>> $rows Rows keyed by field name, without the range alias
+		 * @return string The file path
+		 */
+		private function writeJsonSource(array $rows): string {
+			$path = sys_get_temp_dir() . DIRECTORY_SEPARATOR . $this->nextTableName() . '.json';
+			file_put_contents($path, json_encode($rows));
+
+			return $path;
+		}
+
+		/**
+		 * Builds an inner query that projects each named field of a JSON-source range under its own name.
+		 * @param AstRangeJsonSource $range
+		 * @param string[] $fields
+		 * @return AstRetrieve
+		 */
+		private function jsonFieldsQuery(AstRangeJsonSource $range, array $fields): AstRetrieve {
+			$innerQuery = new AstRetrieve([], [$range], false);
+
+			foreach ($fields as $field) {
+				$innerQuery->addValue($this->jsonFieldValue($field, $field, $range));
+			}
+
+			return $innerQuery;
+		}
+
+		/**
+		 * JSON-source fields have no declared type, so each column is typed by the PHP kinds of its non-null values.
+		 * @return void
+		 */
+		public function testTypesJsonSourceFieldsByTheirValues(): void {
+			$sourceRows = [
+				['int_col' => 1, 'number_col' => 1.1, 'bool_col' => true, 'string_col' => str_repeat('x', 300), 'mixed_col' => 5, 'null_col' => null],
+				['int_col' => 2, 'number_col' => 2, 'bool_col' => false, 'string_col' => 'short', 'mixed_col' => '5', 'null_col' => null]
+			];
+
+			$path = $this->writeJsonSource($sourceRows);
+			$range = new AstRangeJsonSource('j', $path);
+			$innerQuery = $this->jsonFieldsQuery($range, array_keys($sourceRows[0]));
+
+			$tableName = $this->nextTableName();
+			$tempTableRange = new AstRangeDatabaseTempTable('j_tmp', $innerQuery, $tableName);
+			$stage = new TempTableStage('stage', $tempTableRange, new ExecutionPlan());
+
+			try {
+				$this->executor->execute($stage, new ExecutionContext([], fn() => $sourceRows));
+			} finally {
+				@unlink($path);
+			}
+
+			$columns = $this->describeColumns($tableName);
+
+			self::assertSame('bigint', $columns['int_col']);
+			self::assertSame('double', $columns['number_col']);
+			self::assertSame('tinyint(1)', $columns['bool_col']);
+			self::assertSame('text', $columns['string_col']);
+			self::assertSame('varchar(255)', $columns['mixed_col']);
+			self::assertSame('varchar(255)', $columns['null_col']);
+
+			$inserted = $this->fetchAllAssoc("SELECT number_col, string_col FROM `{$tableName}` WHERE number_col = 1.1");
+
+			self::assertCount(1, $inserted);
+			self::assertSame(str_repeat('x', 300), $this->scalarToString($inserted[0]['string_col']));
+		}
+
+		/**
+		 * An empty LEFT JOIN result has no values to sample, so JSON fields are typed by their values in the whole source.
+		 * @return void
+		 */
+		public function testEmptyLeftJoinResultTypesJsonFieldsFromTheirSource(): void {
+			$path = $this->writeJsonSource([
+				['uid' => 1, 'score' => 1.5, 'note' => 'a'],
+				['uid' => 2, 'score' => 2, 'note' => null]
+			]);
+
+			$range = new AstRangeJsonSource('j', $path);
+			$innerQuery = $this->jsonFieldsQuery($range, ['uid', 'score', 'note', 'missing']);
+
+			$tableName = $this->nextTableName();
+			$tempTableRange = new AstRangeDatabaseTempTable('j_tmp', $innerQuery, $tableName, null, false);
+			$stage = new TempTableStage('stage', $tempTableRange, new ExecutionPlan());
+
+			try {
+				$this->executor->execute($stage, new ExecutionContext([], fn() => []));
+			} finally {
+				@unlink($path);
+			}
+
+			$columns = $this->describeColumns($tableName);
+
+			self::assertSame('bigint', $columns['uid']);
+			self::assertSame('double', $columns['score']);
+			self::assertSame('text', $columns['note']);
+
+			// A field absent from every source row has nothing to type it by
+			self::assertSame('varchar(255)', $columns['missing']);
 		}
 	}

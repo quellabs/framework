@@ -187,6 +187,27 @@
 			$this->buildMigrationContent(['orders' => $changes]);
 		}
 
+		/**
+		 * A boolean default backfills as '0' or '1'; (string)false would give '',
+		 * which MySQL refuses as a TINYINT(1) default.
+		 * @return void
+		 */
+		public function testBooleanDefaultIsBackfilledAsZeroOrOne(): void {
+			$this->adapter->execute('CREATE TABLE orders (id INTEGER PRIMARY KEY)');
+			$this->adapter->execute('INSERT INTO orders (id) VALUES (1)');
+
+			$changes = $this->emptyChangeSet();
+			$changes['added'] = [
+				'voided' => $this->baseColumn(['type' => 'boolean', 'php_type' => 'bool', 'limit' => null, 'default' => false]),
+				'active' => $this->baseColumn(['type' => 'boolean', 'php_type' => 'bool', 'limit' => null, 'default' => true])
+			];
+
+			$content = $this->buildMigrationContent(['orders' => $changes]);
+
+			$this->assertStringContainsString("add voided = boolean backfill \\'0\\'", $content);
+			$this->assertStringContainsString("add active = boolean backfill \\'1\\'", $content);
+		}
+
 		public function testBackfillValueContainingAQuoteIsEscaped(): void {
 			$this->adapter->execute('CREATE TABLE customers (id INTEGER PRIMARY KEY)');
 			$this->adapter->execute('INSERT INTO customers (id) VALUES (1)');
