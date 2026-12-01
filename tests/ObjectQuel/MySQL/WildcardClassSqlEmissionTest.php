@@ -74,6 +74,47 @@
 		}
 
 		/**
+		 * MySQL's regex functions reject binary strings, so a class pattern on a binary or blob column is rejected at compile time.
+		 * @return void
+		 */
+		public function testClassOnBinaryOrBlobColumnIsRejected(): void {
+			foreach (['code', 'payload'] as $column) {
+				try {
+					$this->compile("
+						range of b is Quellabs\\ObjectQuel\\Tests\\Fixtures\\RelationshipEntities\\RelBinaryValueEntity
+						retrieve (b.id)
+						where b.{$column} = 'A[0-9]*'
+					", true);
+
+					self::fail("Expected a class pattern on binary column '{$column}' to be rejected");
+				} catch (\RuntimeException $e) {
+					self::assertStringContainsString('not supported on MySQL binary or blob columns', $e->getMessage());
+				}
+			}
+		}
+
+		/**
+		 * Binary columns keep LIKE for wildcard-only patterns, and string columns of the same entity keep REGEXP_LIKE for classes.
+		 * @return void
+		 */
+		public function testBinaryRejectionIsLimitedToClassPatternsOnBinaryColumns(): void {
+			$wildcardSql = $this->compile("
+				range of b is Quellabs\\ObjectQuel\\Tests\\Fixtures\\RelationshipEntities\\RelBinaryValueEntity
+				retrieve (b.id)
+				where b.code = 'A*'
+			", true);
+
+			$classSql = $this->compile("
+				range of b is Quellabs\\ObjectQuel\\Tests\\Fixtures\\RelationshipEntities\\RelBinaryValueEntity
+				retrieve (b.id)
+				where b.label = 'A[0-9]*'
+			", true);
+
+			self::assertStringContainsString("LIKE 'A%'", $wildcardSql);
+			self::assertStringContainsString('REGEXP_LIKE(`b`.`label`', $classSql);
+		}
+
+		/**
 		 * Wildcard-only patterns still compile to LIKE before MySQL 8.0.
 		 * @return void
 		 */
