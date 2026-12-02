@@ -7,6 +7,7 @@
 		'migrations_namespace' => 'App\\Migrations',
 		'migrations_table'     => 'doctrine_migrations',
 		'development_mode'     => false,
+		'cache_dir'            => __DIR__ . '/../storage/doctrine/cache',
 		'connection'           => [
 			'driver'   => 'pdo_mysql',
 			'host'     => 'localhost',
