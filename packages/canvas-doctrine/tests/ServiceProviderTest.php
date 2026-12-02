@@ -8,6 +8,8 @@
 	use Doctrine\ORM\Proxy\ProxyFactory;
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\CanvasDoctrine\ServiceProvider;
+	use Symfony\Component\Cache\Adapter\ArrayAdapter;
+	use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
 	/**
 	 * Verifies the one connection and shared manager contract.
@@ -74,6 +76,49 @@
 		public function testRejectsConnectionList(): void {
 			$provider = new ServiceProvider();
 			$provider->setConfig(['connection' => [['driver' => 'pdo_sqlite'], ['driver' => 'pdo_mysql']]]);
+			$this->expectException(\InvalidArgumentException::class);
+			$provider->createInstance(EntityManagerInterface::class, [], []);
+		}
+
+		/**
+		 * Outside development mode, caches go to the configured directory
+		 * instead of whatever APCu/Memcached/Redis extension happens to be loaded.
+		 * @return void
+		 */
+		public function testProductionModeUsesFilesystemCacheInConfiguredDirectory(): void {
+			$cacheDir = sys_get_temp_dir() . '/canvas-doctrine-cache-' . bin2hex(random_bytes(4));
+			$provider = new ServiceProvider();
+			$provider->setConfig(['entity_paths' => [__DIR__], 'cache_dir' => $cacheDir, 'connection' => ['driver' => 'pdo_sqlite']]);
+			$manager = $provider->createInstance(EntityManagerInterface::class, [], []);
+
+			$configuration = $manager->getConfiguration();
+			$this->assertInstanceOf(FilesystemAdapter::class, $configuration->getMetadataCache());
+			$this->assertInstanceOf(FilesystemAdapter::class, $configuration->getQueryCache());
+			$this->assertInstanceOf(FilesystemAdapter::class, $configuration->getResultCache());
+
+			$manager->getClassMetadata(DoctrineTestEntity::class);
+			$this->assertDirectoryExists($cacheDir . '/doctrine');
+		}
+
+		/**
+		 * Development mode keeps caches in memory so mapping changes apply at once.
+		 * @return void
+		 */
+		public function testDevelopmentModeUsesInMemoryCache(): void {
+			$provider = new ServiceProvider();
+			$provider->setConfig(['entity_paths' => [__DIR__], 'development_mode' => true, 'connection' => ['driver' => 'pdo_sqlite']]);
+			$manager = $provider->createInstance(EntityManagerInterface::class, [], []);
+
+			$this->assertInstanceOf(ArrayAdapter::class, $manager->getConfiguration()->getMetadataCache());
+		}
+
+		/**
+		 * Rejects a cache directory that is not a non-empty string.
+		 * @return void
+		 */
+		public function testRejectsEmptyCacheDir(): void {
+			$provider = new ServiceProvider();
+			$provider->setConfig(['cache_dir' => '']);
 			$this->expectException(\InvalidArgumentException::class);
 			$provider->createInstance(EntityManagerInterface::class, [], []);
 		}
