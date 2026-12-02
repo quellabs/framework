@@ -8,7 +8,10 @@
 	use Doctrine\ORM\EntityManager;
 	use Doctrine\ORM\ORMSetup;
 	use Doctrine\ORM\Proxy\ProxyFactory;
+	use Psr\Cache\CacheItemPoolInterface;
 	use Quellabs\Support\ComposerUtils;
+	use Symfony\Component\Cache\Adapter\ArrayAdapter;
+	use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 
 	/**
 	 * Builds an EntityManager from the canvas-doctrine config array. Shared by
@@ -31,7 +34,9 @@
 		 */
 		public static function create(array $config): EntityManager {
 			$connection = DriverManager::getConnection(self::resolveConnectionConfig($config));
-			$ormConfig = self::createOrmConfiguration(self::resolveEntityPaths($config), self::resolveDevelopmentMode($config));
+			$developmentMode = self::resolveDevelopmentMode($config);
+			$cache = self::createCache($developmentMode, self::resolveCacheDir($config));
+			$ormConfig = self::createOrmConfiguration(self::resolveEntityPaths($config), $developmentMode, $cache);
 			return new EntityManager($connection, $ormConfig);
 		}
 
@@ -46,14 +51,15 @@
 		 * generation, so no proxy directory needs configuring.
 		 * @param string[] $paths
 		 * @param bool $developmentMode
+		 * @param CacheItemPoolInterface $cache Metadata, query and result cache.
 		 * @return Configuration
 		 */
-		private static function createOrmConfiguration(array $paths, bool $developmentMode): Configuration {
+		private static function createOrmConfiguration(array $paths, bool $developmentMode, CacheItemPoolInterface $cache): Configuration {
 			$ormVersion = InstalledVersions::getVersion('doctrine/orm');
 
 			if (PHP_VERSION_ID < 80400 || $ormVersion === null || version_compare($ormVersion, '3.5.0', '<')) {
 				$proxyDir = ComposerUtils::getProjectRoot() . '/storage/doctrine/proxies';
-				$config = ORMSetup::createAttributeMetadataConfiguration($paths, $developmentMode, $proxyDir);
+				$config = ORMSetup::createAttributeMetadataConfiguration($paths, $developmentMode, $proxyDir, $cache);
 
 				if (!$developmentMode) {
 					$config->setAutoGenerateProxyClasses(ProxyFactory::AUTOGENERATE_FILE_NOT_EXISTS);
@@ -62,9 +68,43 @@
 				return $config;
 			}
 
-			$config = ORMSetup::createAttributeMetadataConfig($paths, $developmentMode);
+			$config = ORMSetup::createAttributeMetadataConfig($paths, $developmentMode, null, $cache);
 			$config->enableNativeLazyObjects(true);
 			return $config;
+		}
+
+		/**
+		 * Builds the cache Doctrine uses for metadata, queries and results. Passed
+		 * explicitly so Doctrine never picks one itself: its own choice outside
+		 * development mode connects to APCu, Memcached or Redis on localhost
+		 * whenever the PHP extension is loaded, whether or not a server runs.
+		 * Development mode keeps an in-memory cache so mapping changes apply at once.
+		 * @param bool $developmentMode
+		 * @param string $cacheDir
+		 * @return CacheItemPoolInterface
+		 */
+		private static function createCache(bool $developmentMode, string $cacheDir): CacheItemPoolInterface {
+			if ($developmentMode) {
+				return new ArrayAdapter();
+			}
+
+			return new FilesystemAdapter('doctrine', 0, $cacheDir);
+		}
+
+		/**
+		 * Validates and returns the cache directory used outside development mode.
+		 * @param array<string, mixed> $config
+		 * @return string
+		 * @throws \InvalidArgumentException
+		 */
+		private static function resolveCacheDir(array $config): string {
+			$cacheDir = $config['cache_dir'] ?? ComposerUtils::getProjectRoot() . '/storage/doctrine/cache';
+
+			if (!is_string($cacheDir) || $cacheDir === '') {
+				throw new \InvalidArgumentException('doctrine.cache_dir must be a non-empty string');
+			}
+
+			return $cacheDir;
 		}
 
 		/**
