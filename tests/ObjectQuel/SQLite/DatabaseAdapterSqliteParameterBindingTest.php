@@ -5,7 +5,7 @@
 	use PHPUnit\Framework\Attributes\DataProvider;
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 
 	/**
 	 * Numeric parameters compare equal to numeric literals on SQLite, which never equates text with a number.
@@ -13,17 +13,11 @@
 	class DatabaseAdapterSqliteParameterBindingTest extends TestCase {
 
 		/**
-		 * Returns the SQLite connection created by the test bootstrap.
+		 * Returns the shared SQLite test connection.
 		 * @return DatabaseAdapter
 		 */
 		private static function connection(): DatabaseAdapter {
-			$em = $GLOBALS['test_em'];
-
-			if (!$em instanceof EntityManager) {
-				throw new \RuntimeException("Test bootstrap did not initialize \$GLOBALS['test_em']");
-			}
-
-			return $em->getConnection();
+			return SqliteTestEnvironment::entityManager()->getConnection();
 		}
 
 		/**

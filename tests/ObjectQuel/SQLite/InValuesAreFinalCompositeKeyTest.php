@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 	use Quellabs\ObjectQuel\Tests\Fixtures\CompositeKeyRelationshipEntities\CkiOrderEntity;
 
 	/**
@@ -16,12 +17,16 @@
 	 * tenantId alone, leaving the two rows tied and falling back to whatever
 	 * order the engine happened to return them in.
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class InValuesAreFinalCompositeKeyTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

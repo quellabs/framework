@@ -5,6 +5,7 @@
 	use PHPUnit\Framework\TestCase;
 	use App\Entities\StringPkEntity;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 	use Quellabs\ObjectQuel\Tests\Fixtures\CompositeKeyRelationshipEntities\CkiOrderEntity;
 
 	/**
@@ -13,12 +14,16 @@
 	 * AstNumber literal, and a composite primary key must page by the full
 	 * key tuple rather than silently collapsing to its first component.
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class PaginationCompositeAndStringKeyTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {
