@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 
 	/**
 	 * Regression coverage for a search() bug: when the search term is passed as a
@@ -18,12 +19,16 @@
 	 * SearchTermEntity::$label carries no FullTextIndex, so search() resolves to
 	 * the LIKE fallback being tested here.
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class SearchLikeParameterRegressionTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

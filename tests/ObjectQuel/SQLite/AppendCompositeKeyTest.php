@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 
 	/**
@@ -16,12 +17,16 @@
 	 * single-row append's generated ID is a complete property-keyed map
 	 * rather than one scalar standing in for the whole key.
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class AppendCompositeKeyTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

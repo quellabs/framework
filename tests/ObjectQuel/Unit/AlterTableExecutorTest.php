@@ -73,7 +73,7 @@
 				->execute($this->parse('alter Posts (primary key (id))'), new ExecutionContext([]));
 
 			self::assertSame(
-				['ALTER TABLE `Posts` DROP PRIMARY KEY', 'ALTER TABLE `Posts` ADD PRIMARY KEY (`id`)'],
+				['ALTER TABLE `Posts` DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
 				$capturedSql
 			);
 		}

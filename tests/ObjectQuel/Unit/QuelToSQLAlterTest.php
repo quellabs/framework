@@ -198,8 +198,204 @@
 			$ast = $this->parse('alter Posts (primary key (id))');
 
 			self::assertSame(
-				['ALTER TABLE `Posts` DROP PRIMARY KEY', 'ALTER TABLE `Posts` ADD PRIMARY KEY (`id`)'],
+				['ALTER TABLE `Posts` DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
 				$this->compile($ast, 'mysql', ['old_id'])
+			);
+		}
+
+		/**
+		 * MySQL rejects an AUTO_INCREMENT column that is not a key after any statement, so the
+		 * identity column and the key it becomes are added in one ALTER TABLE.
+		 * @return void
+		 */
+		public function testAddingAnIdentityColumnAsTheNewPrimaryKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (add id = integer identity, add owner_id = integer, primary key (id))');
+
+			self::assertSame(
+				['ALTER TABLE `Posts` ADD COLUMN `id` INT NOT NULL AUTO_INCREMENT, ADD COLUMN `owner_id` INT NOT NULL, DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
+				$this->compile($ast, 'mysql', ['year'])
+			);
+		}
+
+		/**
+		 * Moving the key off an identity column happens in the statement that drops that column.
+		 * @return void
+		 */
+		public function testMovingTheKeyOffADroppedIdentityColumnIsOneStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (primary key (year), drop id, drop owner_id)');
+
+			self::assertSame(
+				['ALTER TABLE `Posts` DROP PRIMARY KEY, ADD PRIMARY KEY (`year`), DROP COLUMN `id`, DROP COLUMN `owner_id`'],
+				$this->compile($ast, 'mysql', ['id'])
+			);
+		}
+
+		/**
+		 * Retyping a column to identity and making it the key is one statement.
+		 * @return void
+		 */
+		public function testRetypingAColumnToIdentityAsTheNewPrimaryKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (retype id = integer identity, primary key (id))');
+
+			self::assertSame(
+				['ALTER TABLE `Posts` MODIFY COLUMN `id` INT NOT NULL AUTO_INCREMENT, DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
+				$this->compile($ast, 'mysql', ['year'])
+			);
+		}
+
+		/**
+		 * Renames and backfilled additions join the combined statement; the key names the renamed
+		 * column, and the backfill's default is dropped right after the statement.
+		 * @return void
+		 */
+		public function testRenamesAndBackfillsJoinThePrimaryKeyStatementOnMysql(): void {
+			$ast = $this->parse("alter Posts (rename old_id to id, add status = string(10) backfill 'open', primary key (id))");
+
+			self::assertSame(
+				[
+					"ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`, ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
+				],
+				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * A rename between an identity column and its key stays in their statement.
+		 * @return void
+		 */
+		public function testRenameBetweenAnIdentityColumnAndItsKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (add id = integer identity, rename old_name to new_name, primary key (id))');
+
+			self::assertSame(
+				['ALTER TABLE `Posts` ADD COLUMN `id` INT NOT NULL AUTO_INCREMENT, RENAME COLUMN `old_name` TO `new_name`, DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
+				$this->compile($ast, 'mysql', ['year'])
+			);
+		}
+
+		/**
+		 * A backfilled add between an identity column and its key stays in their statement.
+		 * @return void
+		 */
+		public function testBackfillBetweenAnIdentityColumnAndItsKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse("alter Posts (add id = integer identity, add status = string(10) backfill 'open', primary key (id))");
+
+			self::assertSame(
+				[
+					"ALTER TABLE `Posts` ADD COLUMN `id` INT NOT NULL AUTO_INCREMENT, ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
+				],
+				$this->compile($ast, 'mysql', ['year'])
+			);
+		}
+
+		/**
+		 * A retype written before a rename of the same column still runs first.
+		 * @return void
+		 */
+		public function testRetypeBeforeARenameKeepsDeclarationOrderOnMysql(): void {
+			$ast = $this->parse('alter Posts (retype old_id = integer, rename old_id to id, primary key (id))');
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` MODIFY COLUMN `old_id` INT NOT NULL',
+					'ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`, ADD PRIMARY KEY (`id`)'
+				],
+				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * A key written before a rename of its column stays in an earlier statement: within one
+		 * statement MySQL would resolve the key against the new name.
+		 * @return void
+		 */
+		public function testPrimaryKeyBeforeARenameKeepsDeclarationOrderOnMysql(): void {
+			$ast = $this->parse('alter Posts (primary key (old_id), rename old_id to id)');
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` ADD PRIMARY KEY (`old_id`)',
+					'ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`'
+				],
+				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * Dropping a column and adding it back with a backfill stays two steps, in order.
+		 * @return void
+		 */
+		public function testDropThenBackfilledAddOfTheSameColumnKeepsDeclarationOrderOnMysql(): void {
+			$ast = $this->parse("alter Posts (drop status, add status = string(10) backfill 'open', primary key (id))");
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` DROP COLUMN `status`',
+					"ALTER TABLE `Posts` ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
+				],
+				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * A second operation on a column already in the statement starts a new statement.
+		 * @return void
+		 */
+		public function testSecondOperationOnTheSameColumnStartsANewStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (add x = integer, retype X = string(20), primary key (id))');
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` ADD COLUMN `x` INT NOT NULL',
+					'ALTER TABLE `Posts` MODIFY COLUMN `X` VARCHAR(20) NOT NULL, ADD PRIMARY KEY (`id`)'
+				],
+				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * A second primary-key change starts a new statement.
+		 * @return void
+		 */
+		public function testSecondPrimaryKeyChangeStartsANewStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (primary key (a), primary key (b))');
+
+			self::assertSame(
+				[
+					'ALTER TABLE `Posts` DROP PRIMARY KEY, ADD PRIMARY KEY (`a`)',
+					'ALTER TABLE `Posts` DROP PRIMARY KEY, ADD PRIMARY KEY (`b`)'
+				],
+				$this->compile($ast, 'mysql', ['id'])
+			);
+		}
+
+		/**
+		 * Dropping a primary key the table lacks is rejected on the combined path too.
+		 * @return void
+		 */
+		public function testDroppingAMissingPrimaryKeyIsRejectedInTheCombinedFormOnMysql(): void {
+			$ast = $this->parse('alter Posts (add a = integer, drop primary key)');
+
+			$this->expectException(QuelException::class);
+			$this->compile($ast, 'mysql');
+		}
+
+		/**
+		 * PostgreSQL keeps one statement per operation.
+		 * @return void
+		 */
+		public function testPrimaryKeyChangesStaySeparateStatementsOnPostgres(): void {
+			$ast = $this->parse('alter Posts (add id = integer identity, primary key (id))');
+
+			self::assertSame(
+				[
+					'ALTER TABLE "Posts" ADD COLUMN "id" INTEGER GENERATED BY DEFAULT AS IDENTITY',
+					'ALTER TABLE "Posts" DROP CONSTRAINT "posts_pkey"',
+					'ALTER TABLE "Posts" ADD PRIMARY KEY ("id")'
+				],
+				$this->compile($ast, 'pgsql', ['year'], 'posts_pkey')
 			);
 		}
 

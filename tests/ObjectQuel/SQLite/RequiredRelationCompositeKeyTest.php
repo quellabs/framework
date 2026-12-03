@@ -2,8 +2,6 @@
 
 	namespace Quellabs\ObjectQuel\Tests\SQLite;
 
-	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
-
 	/**
 	 * RangeOptimizer::hasMatchingRequiredRelationAnnotation() must match a
 	 * composite ManyToOne through its resolved RelationColumnMapping pairs,
@@ -14,7 +12,7 @@
 	 * LEFT `via` join to INNER, while the same relation without the
 	 * annotation (CkOptionalOrderLineEntity) stays LEFT.
 	 */
-	class RequiredRelationCompositeKeyTest extends ObjectQuelTestCase {
+	class RequiredRelationCompositeKeyTest extends SqliteObjectQuelTestCase {
 
 		protected array $truncateTables = ['ck_required_order_lines', 'ck_optional_order_lines', 'ck_required_orders'];
 
