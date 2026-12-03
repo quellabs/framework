@@ -2,8 +2,6 @@
 
 	namespace Quellabs\ObjectQuel\Tests\SQLite;
 
-	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
-
 	/**
 	 * TableUsageInfo::canSafelyCollapseToInner() (consulted by
 	 * AnyOptimizer::collapseSourceRangesToInner() when building an any(...)'s
@@ -23,7 +21,7 @@
 	 * turning a true EXISTS into a false one by dropping the unmatched row's
 	 * virtual row entirely.
 	 */
-	class AnyOptimizerCollapseToInnerTest extends ObjectQuelTestCase {
+	class AnyOptimizerCollapseToInnerTest extends SqliteObjectQuelTestCase {
 
 		protected array $truncateTables = ['ck_optional_order_lines', 'ck_required_orders'];
 

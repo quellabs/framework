@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 	use Quellabs\ObjectQuel\Tests\Fixtures\RelationshipEntities\RelBoolSoftChildEntity;
 	use Quellabs\ObjectQuel\Tests\Fixtures\RelationshipEntities\RelBoolSoftParentEntity;
 
@@ -18,8 +19,12 @@
 	 */
 	class JoinOptimizerOrEliminatesNullsTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

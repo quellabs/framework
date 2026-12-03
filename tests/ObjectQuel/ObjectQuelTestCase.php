@@ -17,7 +17,7 @@
 		
 		protected function setUp(): void {
 			// fetch the EntityManager
-			$this->em = $GLOBALS['test_em'];
+			$this->em = $this->entityManager();
 			
 			// DatabaseAdapter wraps a CakePHP Connection. Go through the inner
 			// connection directly so the DELETE executes on the same session that
@@ -60,6 +60,14 @@
 			}
 		}
 		
+		/**
+		 * Returns the EntityManager the test runs against: the one the bootstrap created.
+		 * @return EntityManager
+		 */
+		protected function entityManager(): EntityManager {
+			return $GLOBALS['test_em'];
+		}
+
 		/**
 		 * Override in each test class to insert the rows the test needs.
 		 */

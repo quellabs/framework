@@ -11,16 +11,16 @@
             <directory>tests/ObjectQuel/MySQL</directory>
             <file>tests/ObjectQuel/Integration/RoutineDeployTest.php</file>
             <file>tests/ObjectQuel/Integration/UpsertTest.php</file>
-            <file>tests/ObjectQuel/SQLite/IfNullAltValueUnmatchedRowTest.php</file>
-            <file>tests/ObjectQuel/SQLite/SoftDeleteMultipleRangesTest.php</file>
-            <file>tests/ObjectQuel/SQLite/SoftDeleteDatetimeLeftJoinTest.php</file>
-            <file>tests/ObjectQuel/SQLite/SoftDeleteBooleanLeftJoinTest.php</file>
-            <file>tests/ObjectQuel/SQLite/RelationshipCascadeForeignKeyTest.php</file>
-            <file>tests/ObjectQuel/SQLite/EntityBridgeEagerLoadTest.php</file>
-            <file>tests/ObjectQuel/SQLite/EntityBridgeDirectQueryEagerLoadTest.php</file>
-            <file>tests/ObjectQuel/SQLite/EntityBridgeForwardEagerLoadTest.php</file>
-            <file>tests/ObjectQuel/SQLite/EntityBridgeSelfReferencingEagerLoadTest.php</file>
-            <file>tests/ObjectQuel/SQLite/SoftDeleteCascadeTest.php</file>
+            <file>tests/ObjectQuel/IfNullAltValueUnmatchedRowTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteMultipleRangesTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteDatetimeLeftJoinTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteBooleanLeftJoinTest.php</file>
+            <file>tests/ObjectQuel/RelationshipCascadeForeignKeyTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeDirectQueryEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeForwardEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeSelfReferencingEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteCascadeTest.php</file>
             <file>tests/ObjectQuel/PostgreSQL/RoutineCallTest.php</file>
             <file>tests/ObjectQuel/PostgreSQL/RoutineBodyCallTest.php</file>
             <file>tests/ObjectQuel/SequenceFunctionTest.php</file>

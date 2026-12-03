@@ -2,8 +2,6 @@
 
 	namespace Quellabs\ObjectQuel\Tests\SQLite;
 
-	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
-
 	/**
 	 * ExistsOptimizer must only extract an `exists(range)` call and promote its
 	 * range to INNER JOIN when the call is unconditionally required — reachable
@@ -14,7 +12,7 @@
 	 * than left as a bare AstExists node (which has no SQL rendering) or silently
 	 * dropped along with the rest of the OR.
 	 */
-	class ExistsOptimizerOrTest extends ObjectQuelTestCase {
+	class ExistsOptimizerOrTest extends SqliteObjectQuelTestCase {
 
 		protected array $truncateTables = ['ck_optional_order_lines', 'ck_required_orders'];
 

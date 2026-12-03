@@ -1,6 +1,6 @@
 <?php
 
-	namespace Quellabs\ObjectQuel\Tests\SQLite;
+	namespace Quellabs\ObjectQuel\Tests;
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
