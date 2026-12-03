@@ -244,20 +244,48 @@
 		}
 
 		/**
-		 * Renames and backfilled additions keep their own statements, in declaration order.
+		 * Renames and backfilled additions join the combined statement; the key names the renamed
+		 * column, and the backfill's default is dropped right after the statement.
 		 * @return void
 		 */
-		public function testRenamesAndBackfillsStaySeparateBeforeAPrimaryKeyChangeOnMysql(): void {
+		public function testRenamesAndBackfillsJoinThePrimaryKeyStatementOnMysql(): void {
 			$ast = $this->parse("alter Posts (rename old_id to id, add status = string(10) backfill 'open', primary key (id))");
 
 			self::assertSame(
 				[
-					'ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`',
-					"ALTER TABLE `Posts` ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open'",
-					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT',
-					'ALTER TABLE `Posts` ADD PRIMARY KEY (`id`)'
+					"ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`, ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
 				],
 				$this->compile($ast, 'mysql')
+			);
+		}
+
+		/**
+		 * A rename between an identity column and its key stays in their statement.
+		 * @return void
+		 */
+		public function testRenameBetweenAnIdentityColumnAndItsKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse('alter Posts (add id = integer identity, rename old_name to new_name, primary key (id))');
+
+			self::assertSame(
+				['ALTER TABLE `Posts` ADD COLUMN `id` INT NOT NULL AUTO_INCREMENT, RENAME COLUMN `old_name` TO `new_name`, DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)'],
+				$this->compile($ast, 'mysql', ['year'])
+			);
+		}
+
+		/**
+		 * A backfilled add between an identity column and its key stays in their statement.
+		 * @return void
+		 */
+		public function testBackfillBetweenAnIdentityColumnAndItsKeyIsOneStatementOnMysql(): void {
+			$ast = $this->parse("alter Posts (add id = integer identity, add status = string(10) backfill 'open', primary key (id))");
+
+			self::assertSame(
+				[
+					"ALTER TABLE `Posts` ADD COLUMN `id` INT NOT NULL AUTO_INCREMENT, ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', DROP PRIMARY KEY, ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
+				],
+				$this->compile($ast, 'mysql', ['year'])
 			);
 		}
 
@@ -271,15 +299,15 @@
 			self::assertSame(
 				[
 					'ALTER TABLE `Posts` MODIFY COLUMN `old_id` INT NOT NULL',
-					'ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`',
-					'ALTER TABLE `Posts` ADD PRIMARY KEY (`id`)'
+					'ALTER TABLE `Posts` RENAME COLUMN `old_id` TO `id`, ADD PRIMARY KEY (`id`)'
 				],
 				$this->compile($ast, 'mysql')
 			);
 		}
 
 		/**
-		 * A key on a column that is renamed afterwards names the column before the rename.
+		 * A key written before a rename of its column stays in an earlier statement: within one
+		 * statement MySQL would resolve the key against the new name.
 		 * @return void
 		 */
 		public function testPrimaryKeyBeforeARenameKeepsDeclarationOrderOnMysql(): void {
@@ -304,9 +332,8 @@
 			self::assertSame(
 				[
 					'ALTER TABLE `Posts` DROP COLUMN `status`',
-					"ALTER TABLE `Posts` ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open'",
-					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT',
-					'ALTER TABLE `Posts` ADD PRIMARY KEY (`id`)'
+					"ALTER TABLE `Posts` ADD COLUMN `status` VARCHAR(10) NOT NULL DEFAULT 'open', ADD PRIMARY KEY (`id`)",
+					'ALTER TABLE `Posts` ALTER COLUMN `status` DROP DEFAULT'
 				],
 				$this->compile($ast, 'mysql')
 			);
