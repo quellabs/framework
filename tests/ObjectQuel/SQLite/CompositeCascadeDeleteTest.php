@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 	use Quellabs\ObjectQuel\Tests\Fixtures\CompositeKeyRelationshipEntities\CkiOrderEntity;
 
 	/**
@@ -11,12 +12,16 @@
 	 * foreign key, not just its first component, when a Cascade(remove) parent
 	 * is deleted.
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class CompositeCascadeDeleteTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Tests\Support\SqliteTestEnvironment;
 
 	/**
 	 * Regression coverage for AstUtilities::excludePrimaryKeyItems(): a SELECT
@@ -16,12 +17,16 @@
 	 * (AggregateOptimizer) and the hoisted form (AbstractSequenceFunctionHoister,
 	 * forced by a `where` filter on the window result).
 	 *
-	 * Uses the suite's shared $GLOBALS['test_em'].
+	 * Uses the shared SQLite test EntityManager.
 	 */
 	class PartitionByOneCompositeKeyComponentTest extends TestCase {
 
+		/**
+		 * Returns the shared SQLite test EntityManager.
+		 * @return EntityManager
+		 */
 		private static function em(): EntityManager {
-			return $GLOBALS['test_em'];
+			return SqliteTestEnvironment::entityManager();
 		}
 
 		protected function setUp(): void {

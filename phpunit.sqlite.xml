@@ -11,6 +11,16 @@
             <file>tests/ObjectQuel/WhereWindowFilterTest.php</file>
             <file>tests/ObjectQuel/WhereHavingFilterTest.php</file>
             <file>tests/ObjectQuel/WindowChainTest.php</file>
+            <file>tests/ObjectQuel/IfNullAltValueUnmatchedRowTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteMultipleRangesTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteDatetimeLeftJoinTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteBooleanLeftJoinTest.php</file>
+            <file>tests/ObjectQuel/RelationshipCascadeForeignKeyTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeDirectQueryEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeForwardEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/EntityBridgeSelfReferencingEagerLoadTest.php</file>
+            <file>tests/ObjectQuel/SoftDeleteCascadeTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>
