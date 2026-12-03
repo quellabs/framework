@@ -65,6 +65,8 @@
 			'CREATE TABLE cki_orders (tenant_id INTEGER NOT NULL, number VARCHAR(20) NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (tenant_id, number))',
 			'CREATE TABLE cki_order_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, order_tenant_id INTEGER NOT NULL, order_number VARCHAR(20) NOT NULL, line_amount INTEGER NOT NULL)',
 			'CREATE TABLE cki_order_lines_lazy (id INTEGER PRIMARY KEY AUTOINCREMENT, order_tenant_id INTEGER NOT NULL, order_number VARCHAR(20) NOT NULL)',
+			'CREATE TABLE cki_optional_order_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, order_tenant_id INTEGER NOT NULL, order_number VARCHAR(20) NULL)',
+			'CREATE TABLE cki_optional_order_lines_lazy (id INTEGER PRIMARY KEY AUTOINCREMENT, order_tenant_id INTEGER NOT NULL, order_number VARCHAR(20) NULL)',
 			'CREATE TABLE cki_generated_key_orders (tenant_id INTEGER NOT NULL, token VARCHAR(36) NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (tenant_id, token))',
 			'CREATE TABLE cki_sequence_orders (group_id INTEGER NOT NULL, seq INTEGER NOT NULL, PRIMARY KEY (group_id, seq))',
 			'CREATE TABLE ck_required_orders (tenant_id INTEGER NOT NULL, number VARCHAR(20) NOT NULL, amount INTEGER NOT NULL, PRIMARY KEY (tenant_id, number))',
