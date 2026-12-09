@@ -76,6 +76,22 @@ class CheckoutService {
 | `getMandates(string $driver, string $customerReference)` | Returns all mandates registered for a customer with the named provider |
 | `revokeMandate(string $driver, string $customerReference, string $mandateId)` | Revoke a mandate, preventing further recurring charges |
 | `getRegisteredModules()`                            | Returns all discovered module identifiers                          |
+| `createProvider(string $driver, array $config)`     | Returns a new provider instance for one account (see below)        |
+
+## Several accounts with one provider
+
+The router's methods use one shared instance per provider, configured from its config file. When an application holds several accounts with the same provider (for example one Mollie API key per customer), create an instance per account. The given settings overlay the config file, so the file still supplies everything the account doesn't, such as the webhook and redirect URLs:
+
+```php
+$mollie = $this->router->createProvider('mollie', [
+    'api_key'   => $account->getMollieApiKey(),
+    'test_mode' => false
+]);
+
+$page = $mollie->listSettlements();
+```
+
+Each call returns a new instance; the shared instance is not changed. Incoming webhooks and return URLs still go through the provider's controller, which uses the config file.
 
 ## Requirements
 

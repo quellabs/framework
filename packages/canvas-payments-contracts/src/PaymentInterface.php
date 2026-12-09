@@ -131,4 +131,14 @@
 		 */
 		public function listSettlements(string $driver, ?string $cursor = null, int $limit = 50): SettlementListResult;
 
+		/**
+		 * Returns a new provider instance for one account: the driver's file config overlaid with $config.
+		 * Use it when an application holds several accounts with the same provider. The router's other
+		 * methods keep using the shared, file-configured instance.
+		 * @param string $driver Driver name as returned in PaymentState::$provider (e.g. 'mollie')
+		 * @param array<string, mixed> $config Account settings (e.g. api_key); absent keys keep their file value
+		 * @return PaymentProviderInterface
+		 */
+		public function createProvider(string $driver, array $config): PaymentProviderInterface;
+
 	}
