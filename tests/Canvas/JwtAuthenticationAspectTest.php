@@ -8,6 +8,9 @@
 	use Quellabs\Canvas\Security\JwtAuthenticationAspect;
 	use Quellabs\Contracts\Configuration\ConfigProviderInterface;
 	use Quellabs\Contracts\Configuration\ConfigurationInterface;
+	use Quellabs\Contracts\DependencyInjection\ContainerInterface;
+	use Quellabs\Canvas\Security\JwtSecretResolverInterface;
+	use Quellabs\Canvas\Security\DefaultSecretResolver;
 	use Symfony\Component\HttpFoundation\Request;
 	
 	/**
@@ -49,6 +52,46 @@
 		}
 		
 		/**
+		 * Build a ContainerInterface stub whose make() returns the given object, or,
+		 * when none is given, constructs the requested class with the named parameters.
+		 * @param object|null $made
+		 * @return ContainerInterface
+		 */
+		private function makeContainer(?object $made = null): ContainerInterface {
+			$container = $this->createStub(ContainerInterface::class);
+			$container->method('make')->willReturnCallback(
+				fn(string $class, array $parameters = []): object => $made ?? new $class(...$parameters)
+			);
+
+			return $container;
+		}
+		
+		/**
+		 * Build a JwtSecretResolverInterface stub serving the given key id => secret map.
+		 * @param array<string, string> $secrets
+		 * @return JwtSecretResolverInterface
+		 */
+		private function makeResolver(array $secrets): JwtSecretResolverInterface {
+			$resolver = $this->createStub(JwtSecretResolverInterface::class);
+			$resolver->method('resolve')->willReturnCallback(fn(?string $keyId): ?string => $keyId === null ? null : ($secrets[$keyId] ?? null));
+
+			return $resolver;
+		}
+		
+		/**
+		 * Construct the aspect with a per-key resolver, with config/jwt.php naming a resolver class.
+		 * @param JwtSecretResolverInterface $resolver Returned by the container for that class
+		 * @param array<string, mixed> $configValues
+		 * @return JwtAuthenticationAspect
+		 */
+		private function makeResolverAspect(JwtSecretResolverInterface $resolver, array $configValues = []): JwtAuthenticationAspect {
+			return new JwtAuthenticationAspect(
+				$this->makeConfigProvider(array_merge(['secret_resolver' => \stdClass::class], $configValues)),
+				$this->makeContainer($resolver)
+			);
+		}
+		
+		/**
 		 * Build a MethodContextInterface stub carrying the given Request.
 		 * @param Request $request
 		 * @return MethodContextInterface
@@ -60,12 +103,13 @@
 		}
 		
 		/**
-		 * Build a valid HS256 JWT signed with $this->secret.
+		 * Build a valid HS256 JWT signed with $this->secret, or with $secret when given.
 		 * @param array<string, mixed> $payload
 		 * @param array<string, mixed> $headerOverrides
+		 * @param string|null $secret
 		 * @return string
 		 */
-		private function makeToken(array $payload = [], array $headerOverrides = []): string {
+		private function makeToken(array $payload = [], array $headerOverrides = [], ?string $secret = null): string {
 			$header = array_merge(['alg' => 'HS256', 'typ' => 'JWT'], $headerOverrides);
 			
 			$encode = fn(array $data): string => rtrim(
@@ -75,7 +119,7 @@
 			
 			$headerB64  = $encode($header);
 			$payloadB64 = $encode($payload);
-			$signature  = hash_hmac('sha256', $headerB64 . '.' . $payloadB64, $this->secret, true);
+			$signature  = hash_hmac('sha256', $headerB64 . '.' . $payloadB64, $secret ?? $this->secret, true);
 			$sigB64     = rtrim(strtr(base64_encode($signature), '+/', '-_'), '=');
 			
 			return $headerB64 . '.' . $payloadB64 . '.' . $sigB64;
@@ -114,6 +158,7 @@
 			
 			return new JwtAuthenticationAspect(
 				$this->makeConfigProvider($configValues),
+				$this->makeContainer(),
 				$secret,
 				$algorithm,
 				$throwOnFailure,
@@ -129,7 +174,7 @@
 		
 		public function testConstructorThrowsWhenSecretIsEmpty(): void {
 			$this->expectException(\RuntimeException::class);
-			new JwtAuthenticationAspect($this->makeConfigProvider([]));
+			new JwtAuthenticationAspect($this->makeConfigProvider([]), $this->makeContainer());
 		}
 
 		public function testConstructorThrowsWhenSecretIsTooShort(): void {
@@ -364,6 +409,7 @@
 		public function testWrongSecretSetsJwtError(): void {
 			$aspect  = new JwtAuthenticationAspect(
 				$this->makeConfigProvider(['secret' => 'correct-secret-that-is-at-least-32-bytes-long']),
+				$this->makeContainer(),
 			);
 			$token   = $this->makeToken($this->makePayload()); // signed with $this->secret
 			$request = Request::create('/');
@@ -740,5 +786,279 @@
 			$this->makeAspect()->before($this->makeContext($request));
 
 			$this->assertNotNull($request->attributes->get('jwt_error'));
+		}
+
+		// =========================================================================
+		// Secret resolver
+		// =========================================================================
+
+		/**
+		 * The resolver's secret for the token's kid verifies it, and the kid is published.
+		 * @return void
+		 */
+		public function testResolverVerifiesWithTheSecretOfTheTokensKeyId(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32), 'key-b' => str_repeat('b', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 'key-b'], str_repeat('b', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertNull($request->attributes->get('jwt_error'));
+			$this->assertSame('key-b', $request->attributes->get('jwt_key_id'));
+		}
+
+		/**
+		 * A token signed with another key's secret fails the signature check.
+		 * @return void
+		 */
+		public function testResolverRejectsATokenSignedWithAnotherKeysSecret(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32), 'key-b' => str_repeat('b', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 'key-b'], str_repeat('a', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertSame('Invalid JWT signature', $request->attributes->get('jwt_error'));
+			$this->assertNull($request->attributes->get('jwt_key_id'));
+		}
+
+		/**
+		 * With a per-key resolver a token needs a kid.
+		 * @return void
+		 */
+		public function testResolverRejectsATokenWithoutKeyId(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
+			$token    = $this->makeToken($this->makePayload(), [], str_repeat('a', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertSame('Missing JWT key id', $request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * A kid the resolver does not know is rejected.
+		 * @return void
+		 */
+		public function testResolverRejectsAnUnknownKeyId(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 'key-x'], str_repeat('a', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertSame('Unknown JWT key id', $request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * With a per-key resolver a token signed with the shared secret is rejected.
+		 * @return void
+		 */
+		public function testAPerKeyResolverIgnoresTheSharedSecret(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 'key-a']); // signed with the shared secret
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver, ['secret' => $this->secret])->before($this->makeContext($request));
+
+			$this->assertSame('Invalid JWT signature', $request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * A per-key resolver constructs without a shared secret.
+		 * @return void
+		 */
+		public function testAPerKeyResolverNeedsNoSharedSecret(): void {
+			$this->makeResolverAspect($this->makeResolver([]));
+			$this->addToAssertionCount(1);
+		}
+
+		/**
+		 * The annotation's secretResolver takes precedence over the config's shared secret.
+		 * @return void
+		 */
+		public function testAnnotationSecretResolverOverridesConfig(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
+			$aspect   = new JwtAuthenticationAspect(
+				$this->makeConfigProvider(['secret' => $this->secret]),
+				$this->makeContainer($resolver),
+				secretResolver: \stdClass::class
+			);
+			$token   = $this->makeToken($this->makePayload(), ['kid' => 'key-a'], str_repeat('a', 32));
+			$request = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$aspect->before($this->makeContext($request));
+
+			$this->assertNull($request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * A resolved secret under 32 bytes is a configuration error, not an authentication failure.
+		 * @return void
+		 */
+		public function testAResolvedSecretShorterThan32BytesIsAConfigurationError(): void {
+			$resolver = $this->makeResolver(['key-a' => 'short']);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 'key-a'], 'short');
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->expectException(\RuntimeException::class);
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+		}
+
+		/**
+		 * An empty kid reaches the resolver as null, so a per-key resolver rejects it as missing.
+		 * @return void
+		 */
+		public function testAnEmptyKeyIdIsMissingForAPerKeyResolver(): void {
+			$resolver = $this->makeResolver(['' => str_repeat('a', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => ''], str_repeat('a', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertSame('Missing JWT key id', $request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * A resolver class that does not exist is rejected at construction.
+		 * @return void
+		 */
+		public function testAMissingResolverClassIsRejected(): void {
+			$this->expectException(\InvalidArgumentException::class);
+			new JwtAuthenticationAspect(
+				$this->makeConfigProvider(['secret_resolver' => 'No\\Such\\Resolver']),
+				$this->makeContainer()
+			);
+		}
+
+		/**
+		 * A resolver class that does not implement JwtSecretResolverInterface is rejected at construction.
+		 * @return void
+		 */
+		public function testAResolverClassNotImplementingTheInterfaceIsRejected(): void {
+			$this->expectException(\InvalidArgumentException::class);
+			new JwtAuthenticationAspect(
+				$this->makeConfigProvider(['secret_resolver' => \stdClass::class]),
+				$this->makeContainer(new \stdClass())
+			);
+		}
+
+		/**
+		 * In shared-secret mode a string kid is published as jwt_key_id.
+		 * @return void
+		 */
+		public function testSharedSecretModePublishesTheKeyIdWhenPresent(): void {
+			$token   = $this->makeToken($this->makePayload(), ['kid' => 'rotation-2']);
+			$request = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeAspect()->before($this->makeContext($request));
+
+			$this->assertNull($request->attributes->get('jwt_error'));
+			$this->assertSame('rotation-2', $request->attributes->get('jwt_key_id'));
+		}
+
+		// =========================================================================
+		// Shared-secret mode and key ids
+		// =========================================================================
+
+		/**
+		 * The positional constructor arguments configure shared-secret mode.
+		 * @return void
+		 */
+		public function testThePositionalSharedSecretConstructorVerifiesTokens(): void {
+			$aspect  = new JwtAuthenticationAspect($this->makeConfigProvider([]), $this->makeContainer(), $this->secret, 'HS256', false, 30, '', '');
+			$request = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $this->makeToken($this->makePayload()));
+
+			$aspect->before($this->makeContext($request));
+
+			$this->assertNull($request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * In shared-secret mode a kid that is no nonempty string is ignored.
+		 * @return void
+		 */
+		public function testSharedSecretModeIgnoresAMalformedKeyId(): void {
+			foreach (['', 123, null] as $keyId) {
+				$request = Request::create('/');
+				$request->headers->set('Authorization', 'Bearer ' . $this->makeToken($this->makePayload(), ['kid' => $keyId]));
+
+				$this->makeAspect()->before($this->makeContext($request));
+
+				$this->assertNull($request->attributes->get('jwt_error'));
+				$this->assertNull($request->attributes->get('jwt_key_id'));
+			}
+		}
+
+		/**
+		 * A non-string kid reaches the resolver as null, so a per-key resolver rejects it as missing.
+		 * @return void
+		 */
+		public function testANonStringKeyIdIsMissingForAPerKeyResolver(): void {
+			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
+			$token    = $this->makeToken($this->makePayload(), ['kid' => 123], str_repeat('a', 32));
+			$request  = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $token);
+
+			$this->makeResolverAspect($resolver)->before($this->makeContext($request));
+
+			$this->assertSame('Missing JWT key id', $request->attributes->get('jwt_error'));
+		}
+
+		// =========================================================================
+		// Default resolver
+		// =========================================================================
+
+		/**
+		 * Without secret_resolver configured, the aspect builds DefaultSecretResolver with the configured secret.
+		 * @return void
+		 */
+		public function testTheDefaultResolverIsTheDefaultSecretResolver(): void {
+			$made = [];
+			$container = $this->createStub(ContainerInterface::class);
+			$container->method('make')->willReturnCallback(
+				function (string $class, array $parameters = []) use (&$made): object {
+					$made[] = [$class, $parameters];
+
+					return new $class(...$parameters);
+				}
+			);
+
+			new JwtAuthenticationAspect($this->makeConfigProvider(['secret' => $this->secret]), $container);
+
+			$this->assertSame([[DefaultSecretResolver::class, ['secret' => $this->secret]]], $made);
+		}
+
+		/**
+		 * The annotation secret reaches the default resolver instead of the config secret.
+		 * @return void
+		 */
+		public function testTheAnnotationSecretReachesTheDefaultResolver(): void {
+			$aspect  = $this->makeAspect(['secret' => 'config-secret-that-is-at-least-32-bytes-long'], secret: $this->secret);
+			$request = Request::create('/');
+			$request->headers->set('Authorization', 'Bearer ' . $this->makeToken($this->makePayload()));
+
+			$aspect->before($this->makeContext($request));
+
+			$this->assertNull($request->attributes->get('jwt_error'));
+		}
+
+		/**
+		 * An empty secret_resolver names no class and is rejected.
+		 * @return void
+		 */
+		public function testAnEmptySecretResolverIsRejected(): void {
+			$this->expectException(\InvalidArgumentException::class);
+			new JwtAuthenticationAspect($this->makeConfigProvider(['secret' => $this->secret, 'secret_resolver' => '']), $this->makeContainer());
 		}
 	}
