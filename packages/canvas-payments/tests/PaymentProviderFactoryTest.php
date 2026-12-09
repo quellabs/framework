@@ -4,23 +4,28 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\Payments\Mollie\Driver as MollieDriver;
-	use Quellabs\Payments\PaymentRouter;
+	use Quellabs\Payments\PaymentProviderFactory;
+	use Quellabs\Payments\PaymentProviderRegistry;
 
 	/**
-	 * Covers PaymentRouter::createProvider(): one configured provider instance per account,
+	 * Covers PaymentProviderFactory::create(): one configured provider instance per account,
 	 * built on the driver's file config, without touching the shared instance.
 	 */
-	class PaymentRouterCreateProviderTest extends TestCase {
+	class PaymentProviderFactoryTest extends TestCase {
 
-		/** @var PaymentRouter Router discovering the payment packages installed in this repository */
-		private PaymentRouter $router;
+		/** @var PaymentProviderRegistry Registry discovering the payment packages installed in this repository */
+		private PaymentProviderRegistry $registry;
+
+		/** @var PaymentProviderFactory Factory under test */
+		private PaymentProviderFactory $factory;
 
 		/**
-		 * Builds the router.
+		 * Builds the registry and the factory.
 		 * @return void
 		 */
 		protected function setUp(): void {
-			$this->router = new PaymentRouter();
+			$this->registry = new PaymentProviderRegistry();
+			$this->factory = new PaymentProviderFactory($this->registry);
 		}
 
 		/**
@@ -28,9 +33,9 @@
 		 * @return void
 		 */
 		public function testGivenSettingsOverlayTheFileConfig(): void {
-			$fileConfig = $this->router->createProvider('mollie', [])->getConfig();
+			$fileConfig = $this->registry->getByDriver('mollie')->getConfig();
 
-			$provider = $this->router->createProvider('mollie', [
+			$provider = $this->factory->create('mollie', [
 				'api_key'   => 'test_account_one',
 				'test_mode' => true
 			]);
@@ -50,8 +55,8 @@
 		 * @return void
 		 */
 		public function testEachCallReturnsASeparateInstance(): void {
-			$first = $this->router->createProvider('mollie', ['api_key' => 'test_account_one']);
-			$second = $this->router->createProvider('mollie', ['api_key' => 'test_account_two']);
+			$first = $this->factory->create('mollie', ['api_key' => 'test_account_one']);
+			$second = $this->factory->create('mollie', ['api_key' => 'test_account_two']);
 
 			$this->assertNotSame($first, $second);
 			$this->assertSame('test_account_one', $first->getConfig()['api_key']);
@@ -63,11 +68,13 @@
 		 * @return void
 		 */
 		public function testTheSharedInstanceKeepsItsFileConfig(): void {
-			$before = $this->router->createProvider('mollie', [])->getConfig();
+			$shared = $this->registry->getByDriver('mollie');
+			$before = $shared->getConfig();
 
-			$this->router->createProvider('mollie', ['api_key' => 'test_account_one']);
+			$provider = $this->factory->create('mollie', ['api_key' => 'test_account_one']);
 
-			$this->assertSame($before, $this->router->createProvider('mollie', [])->getConfig());
+			$this->assertNotSame($shared, $provider);
+			$this->assertSame($before, $this->registry->getByDriver('mollie')->getConfig());
 		}
 
 		/**
@@ -78,6 +85,6 @@
 			$this->expectException(\RuntimeException::class);
 			$this->expectExceptionMessage("No payment provider registered for driver 'nonexistent'");
 
-			$this->router->createProvider('nonexistent', []);
+			$this->factory->create('nonexistent', []);
 		}
 	}

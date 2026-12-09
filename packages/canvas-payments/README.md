@@ -10,7 +10,7 @@ composer require quellabs/canvas-payments
 
 ## How it works
 
-`PaymentRouter` scans installed packages for composer metadata declaring a `provider` class under the `payments` discovery key. Any package that declares one and implements `PaymentProviderInterface` is registered automatically — no manual configuration required.
+`PaymentProviderRegistry` scans installed packages for composer metadata declaring a `provider` class under the `payments` discovery key. Any package that declares one and implements `PaymentProviderInterface` is registered automatically — no manual configuration required.
 
 The provider class must implement a static `getMetadata()` method returning a `modules` array. Each entry becomes a routable module identifier.
 
@@ -76,14 +76,13 @@ class CheckoutService {
 | `getMandates(string $driver, string $customerReference)` | Returns all mandates registered for a customer with the named provider |
 | `revokeMandate(string $driver, string $customerReference, string $mandateId)` | Revoke a mandate, preventing further recurring charges |
 | `getRegisteredModules()`                            | Returns all discovered module identifiers                          |
-| `createProvider(string $driver, array $config)`     | Returns a new provider instance for one account (see below)        |
 
 ## Several accounts with one provider
 
-The router's methods use one shared instance per provider, configured from its config file. When an application holds several accounts with the same provider (for example one Mollie API key per customer), create an instance per account. The given settings overlay the config file, so the file still supplies everything the account doesn't, such as the webhook and redirect URLs:
+The router uses one shared instance per provider, configured from its config file. When an application holds several accounts with the same provider (for example one Mollie API key per customer), inject `PaymentProviderFactory` and create an instance per account. The given settings overlay the config file, so the file still supplies everything the account doesn't, such as the webhook and redirect URLs:
 
 ```php
-$mollie = $this->router->createProvider('mollie', [
+$mollie = $this->providerFactory->create('mollie', [
     'api_key'   => $account->getMollieApiKey(),
     'test_mode' => false
 ]);
