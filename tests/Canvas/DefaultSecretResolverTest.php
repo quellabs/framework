@@ -3,13 +3,13 @@
 	namespace Quellabs\Canvas\Tests\Security;
 
 	use PHPUnit\Framework\TestCase;
-	use Quellabs\Canvas\Security\SharedSecretResolver;
+	use Quellabs\Canvas\Security\DefaultSecretResolver;
 
 	/**
-	 * SharedSecretResolver returns its secret for every key id, and refuses a
+	 * DefaultSecretResolver returns its secret for every key id, and refuses a
 	 * secret too weak for HS256.
 	 */
-	class SharedSecretResolverTest extends TestCase {
+	class DefaultSecretResolverTest extends TestCase {
 
 		/**
 		 * The secret is returned whatever the key id, also without one.
@@ -17,7 +17,7 @@
 		 */
 		public function testReturnsTheSecretForAnyKeyId(): void {
 			$secret = str_repeat('s', 32);
-			$resolver = new SharedSecretResolver($secret);
+			$resolver = new DefaultSecretResolver($secret);
 
 			$this->assertSame($secret, $resolver->resolve(null));
 			$this->assertSame($secret, $resolver->resolve('any-key'));
@@ -29,7 +29,7 @@
 		 */
 		public function testRejectsAnEmptySecret(): void {
 			$this->expectException(\RuntimeException::class);
-			new SharedSecretResolver('');
+			new DefaultSecretResolver('');
 		}
 
 		/**
@@ -38,6 +38,6 @@
 		 */
 		public function testRejectsASecretShorterThan32Bytes(): void {
 			$this->expectException(\RuntimeException::class);
-			new SharedSecretResolver(str_repeat('s', 31));
+			new DefaultSecretResolver(str_repeat('s', 31));
 		}
 	}

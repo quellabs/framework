@@ -10,7 +10,7 @@
 	use Quellabs\Contracts\Configuration\ConfigurationInterface;
 	use Quellabs\Contracts\DependencyInjection\ContainerInterface;
 	use Quellabs\Canvas\Security\JwtSecretResolverInterface;
-	use Quellabs\Canvas\Security\SharedSecretResolver;
+	use Quellabs\Canvas\Security\DefaultSecretResolver;
 	use Symfony\Component\HttpFoundation\Request;
 	
 	/**
@@ -1020,10 +1020,10 @@
 		// =========================================================================
 
 		/**
-		 * Without secret_resolver configured, the aspect builds SharedSecretResolver with the configured secret.
+		 * Without secret_resolver configured, the aspect builds DefaultSecretResolver with the configured secret.
 		 * @return void
 		 */
-		public function testTheDefaultResolverIsTheSharedSecretResolver(): void {
+		public function testTheDefaultResolverIsTheDefaultSecretResolver(): void {
 			$made = [];
 			$container = $this->createStub(ContainerInterface::class);
 			$container->method('make')->willReturnCallback(
@@ -1036,7 +1036,7 @@
 
 			new JwtAuthenticationAspect($this->makeConfigProvider(['secret' => $this->secret]), $container);
 
-			$this->assertSame([[SharedSecretResolver::class, ['secret' => $this->secret]]], $made);
+			$this->assertSame([[DefaultSecretResolver::class, ['secret' => $this->secret]]], $made);
 		}
 
 		/**
