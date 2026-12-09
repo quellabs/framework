@@ -83,7 +83,7 @@
 		private function makeResolverAspect(JwtSecretResolverInterface $resolver, array $configValues = []): JwtAuthenticationAspect {
 			return new JwtAuthenticationAspect(
 				$this->makeConfigProvider(array_merge(['secret_resolver' => \stdClass::class], $configValues)),
-				di: $this->makeContainer($resolver)
+				$this->makeContainer($resolver)
 			);
 		}
 		
@@ -154,6 +154,7 @@
 			
 			return new JwtAuthenticationAspect(
 				$this->makeConfigProvider($configValues),
+				$this->makeContainer(),
 				$secret,
 				$algorithm,
 				$throwOnFailure,
@@ -169,7 +170,7 @@
 		
 		public function testConstructorThrowsWhenSecretIsEmpty(): void {
 			$this->expectException(\RuntimeException::class);
-			new JwtAuthenticationAspect($this->makeConfigProvider([]));
+			new JwtAuthenticationAspect($this->makeConfigProvider([]), $this->makeContainer());
 		}
 
 		public function testConstructorThrowsWhenSecretIsTooShort(): void {
@@ -404,6 +405,7 @@
 		public function testWrongSecretSetsJwtError(): void {
 			$aspect  = new JwtAuthenticationAspect(
 				$this->makeConfigProvider(['secret' => 'correct-secret-that-is-at-least-32-bytes-long']),
+				$this->makeContainer(),
 			);
 			$token   = $this->makeToken($this->makePayload()); // signed with $this->secret
 			$request = Request::create('/');
@@ -880,8 +882,8 @@
 			$resolver = $this->makeResolver(['key-a' => str_repeat('a', 32)]);
 			$aspect   = new JwtAuthenticationAspect(
 				$this->makeConfigProvider(['secret' => $this->secret]),
-				secretResolver: \stdClass::class,
-				di: $this->makeContainer($resolver)
+				$this->makeContainer($resolver),
+				secretResolver: \stdClass::class
 			);
 			$token   = $this->makeToken($this->makePayload(), ['kid' => 'key-a'], str_repeat('a', 32));
 			$request = Request::create('/');
@@ -929,7 +931,7 @@
 			$this->expectException(\InvalidArgumentException::class);
 			new JwtAuthenticationAspect(
 				$this->makeConfigProvider(['secret_resolver' => 'No\\Such\\Resolver']),
-				di: $this->makeContainer()
+				$this->makeContainer()
 			);
 		}
 
@@ -941,7 +943,7 @@
 			$this->expectException(\InvalidArgumentException::class);
 			new JwtAuthenticationAspect(
 				$this->makeConfigProvider(['secret_resolver' => \stdClass::class]),
-				di: $this->makeContainer(new \stdClass())
+				$this->makeContainer(new \stdClass())
 			);
 		}
 
@@ -961,7 +963,7 @@
 		}
 
 		// =========================================================================
-		// Backward compatibility
+		// Shared-secret mode and key ids
 		// =========================================================================
 
 		/**
@@ -969,7 +971,7 @@
 		 * @return void
 		 */
 		public function testThePositionalSharedSecretConstructorVerifiesTokens(): void {
-			$aspect  = new JwtAuthenticationAspect($this->makeConfigProvider([]), $this->secret, 'HS256', false, 30, '', '');
+			$aspect  = new JwtAuthenticationAspect($this->makeConfigProvider([]), $this->makeContainer(), $this->secret, 'HS256', false, 30, '', '');
 			$request = Request::create('/');
 			$request->headers->set('Authorization', 'Bearer ' . $this->makeToken($this->makePayload()));
 
@@ -992,15 +994,6 @@
 				$this->assertNull($request->attributes->get('jwt_error'));
 				$this->assertNull($request->attributes->get('jwt_key_id'));
 			}
-		}
-
-		/**
-		 * A resolver configured without a container to build it is rejected.
-		 * @return void
-		 */
-		public function testAResolverWithoutAContainerIsRejected(): void {
-			$this->expectException(\InvalidArgumentException::class);
-			new JwtAuthenticationAspect($this->makeConfigProvider(['secret_resolver' => \stdClass::class]));
 		}
 
 		/**
