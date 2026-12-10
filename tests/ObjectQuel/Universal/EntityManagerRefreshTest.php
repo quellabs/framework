@@ -115,7 +115,7 @@
 		}
 
 		/**
-		 * A loaded collection is read again.
+		 * A loaded collection is read again, but only when it is used.
 		 * @return void
 		 */
 		public function testRefreshReloadsACollection(): void {
@@ -124,6 +124,8 @@
 			$this->exec("INSERT INTO posts (id, title, content, published, created_at, test_enum, test_json, user_id) VALUES (2, 'Second', '', FALSE, '2025-06-01 12:00:00', 'pending', '{}', 1)");
 
 			$this->em->refresh($user);
+			$this->assertFalse($user->posts->isInitialized());
+			$this->assertNull($this->em->getUnitOfWork()->findEntity(PostEntity::class, ['id' => 2]));
 			$this->assertCount(2, $user->posts);
 
 			$this->exec('DELETE FROM posts WHERE id = 1');
