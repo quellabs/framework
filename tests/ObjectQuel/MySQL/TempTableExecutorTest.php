@@ -328,7 +328,7 @@
 
 			$columns = $this->describeColumns($tableName);
 
-			self::assertSame('bigint', $columns['int_col']);
+			self::assertMatchesRegularExpression('/^bigint(?:\(\d+\))?$/', $columns['int_col']);
 			self::assertSame('double', $columns['number_col']);
 			self::assertSame('tinyint(1)', $columns['bool_col']);
 			self::assertSame('text', $columns['string_col']);
@@ -366,7 +366,7 @@
 
 			$columns = $this->describeColumns($tableName);
 
-			self::assertSame('bigint', $columns['uid']);
+			self::assertMatchesRegularExpression('/^bigint(?:\(\d+\))?$/', $columns['uid']);
 			self::assertSame('double', $columns['score']);
 			self::assertSame('text', $columns['note']);
 

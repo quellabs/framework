@@ -4,12 +4,12 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\Annotations\Orm\Cascade;
-	use Quellabs\ObjectQuel\UnitOfWork;
+	use Quellabs\ObjectQuel\Persistence\CascadeHandler;
 
 	/**
 	 * Cascade is purely PHP-side behavior, fully independent of any database
 	 * foreign key constraint (see @Orm\ForeignKey/@Orm\ForeignKeyAction for
-	 * that). Verifies UnitOfWork::shouldCascadeRemove()'s decision is exactly
+	 * that). Verifies CascadeHandler::shouldCascadeRemove()'s decision is exactly
 	 * what Cascade::getOperations() says and nothing more: true when "remove"
 	 * is present, false otherwise.
 	 *
@@ -17,19 +17,19 @@
 	 * than through a full cascade-delete integration test — see
 	 * RelationshipCascadeForeignKeyTest for that end-to-end coverage.
 	 *
-	 * The UnitOfWork comes from the suite's shared $GLOBALS['test_em'].
+	 * The CascadeHandler uses the suite's shared $GLOBALS['test_em'].
 	 */
 	class CascadeStrategyTest extends TestCase {
 
-		private static function unitOfWork(): UnitOfWork {
-			return $GLOBALS['test_em']->getUnitOfWork();
+		private static function cascadeHandler(): CascadeHandler {
+			return new CascadeHandler($GLOBALS['test_em']);
 		}
 
 		private function invokeShouldCascadeRemove(Cascade $cascade): bool {
-			$reflection = new \ReflectionMethod(UnitOfWork::class, 'shouldCascadeRemove');
+			$reflection = new \ReflectionMethod(CascadeHandler::class, 'shouldCascadeRemove');
 			$reflection->setAccessible(true);
 
-			return $reflection->invoke(self::unitOfWork(), $cascade);
+			return $reflection->invoke(self::cascadeHandler(), $cascade);
 		}
 
 		public function testRemoveOperationPresentCascadesInPhp(): void {
