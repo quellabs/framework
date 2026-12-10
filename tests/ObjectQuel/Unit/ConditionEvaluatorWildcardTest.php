@@ -5,6 +5,7 @@
 	use PHPUnit\Framework\Attributes\DataProvider;
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\Execution\Helpers\ConditionEvaluator;
+	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstExpression;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstParameter;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstString;
@@ -26,7 +27,11 @@
 				'literal bracket in pattern'     => ['[a]*', [3], '[a]bc', true],
 				'literal bracket is no class'    => ['[a]*', [3], 'abc', false],
 				'literal backslash in pattern'   => ['a\\*', [2], 'a\\bc', true],
-				'case-insensitive wildcard'      => ['A*', [1], 'abc', true]
+				'case-insensitive wildcard'      => ['A*', [1], 'abc', true],
+				'invalid UTF-8 subject'          => ['abc*', [3], "abc\xFF", true],
+				'invalid UTF-8 subject rejects'  => ['abd*', [3], "abc\xFF", false],
+				'invalid UTF-8 pattern'          => ["\xFF*", [1], "\xFFabc", true],
+				'invalid byte matches ?'         => ['abc?', [3], "abc\xFF", true]
 			];
 		}
 
@@ -69,7 +74,10 @@
 				'star spans newline'      => ["'*[A]'", "x\nA", true],
 				'strict end of value'     => ["'*[A]'", "A\n", false],
 				'wildcards still work'    => ["'a*b'", 'axxb', true],
-				'question mark multibyte' => ["'?b'", 'éb', true]
+				'question mark multibyte' => ["'?b'", 'éb', true],
+				'class on invalid UTF-8'  => ["'[A-C/|]*'", "|\xFF", true],
+				'multibyte on invalid'    => ["'[éx]?'", "é\xFF", true],
+				'partial byte rejects'    => ["'[éx]'", "\xC3", false]
 			];
 		}
 
@@ -91,6 +99,25 @@
 
 			$this->assertSame($expected, $equals);
 			$this->assertSame(!$expected, $notEquals);
+		}
+
+		/**
+		 * A PCRE failure is reported instead of counting as "no match".
+		 * @return void
+		 */
+		public function testPcreErrorThrows(): void {
+			$literal = new AstString('*a*a*a*b', "'", [0, 2, 4, 6]);
+			$expression = new AstExpression(new AstParameter('subject'), $literal, '=');
+			$backtrackLimit = ini_set('pcre.backtrack_limit', '100');
+			$jit = ini_set('pcre.jit', '0');
+
+			try {
+				$this->expectException(QuelException::class);
+				ConditionEvaluator::evaluate($expression, [], [], ['subject' => str_repeat('a', 1000) . 'bc']);
+			} finally {
+				ini_set('pcre.backtrack_limit', (string)$backtrackLimit);
+				ini_set('pcre.jit', (string)$jit);
+			}
 		}
 
 		/**
