@@ -433,6 +433,7 @@
       "Quellabs\\CanvasAuthorization\\Eloquent\\Tests\\": "packages/canvas-authorization-eloquent/tests/",
       "Quellabs\\CanvasAuthorization\\ObjectQuel\\Tests\\": "packages/canvas-authorization-objectquel/tests/",
       "Quellabs\\CanvasObjectQuel\\Tests\\": "packages/canvas-objectquel/tests/",
+      "Quellabs\\Payments\\Tests\\": "packages/canvas-payments/tests/",
       "Quellabs\\Payments\\Mollie\\Tests\\": "packages/canvas-payments-mollie/tests/",
       "Quellabs\\Payments\\Adyen\\Tests\\": "packages/canvas-payments-adyen/tests/",
       "Quellabs\\Payments\\Buckaroo\\Tests\\": "packages/canvas-payments-buckaroo/tests/",
