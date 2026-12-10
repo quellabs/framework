@@ -13,7 +13,7 @@
 	/**
 	 * How Cascade(remove) interacts with soft-delete: a dependent's outcome follows
 	 * the parent's actual result (soft/hard), not a fixed default — see
-	 * UnitOfWork::scheduleForDelete()/restore().
+	 * CascadeHandler::remove()/restore().
 	 */
 	class SoftDeleteCascadeTest extends TestCase {
 
