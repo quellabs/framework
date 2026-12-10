@@ -441,18 +441,34 @@
 		}
 
 		/**
-		 * Compares a value against a string literal; unescaped * and ? match like SQL LIKE wildcards, escaped ones literally.
+		 * Compares a value against a string literal; unescaped *, ? and [...] match as a pattern, escaped ones literally.
 		 * @param mixed $left The evaluated left-hand side value
 		 * @param AstString $literal The right-hand side string literal
 		 * @return bool
+		 * @throws QuelException When the pattern cannot be evaluated
 		 */
 		private static function evaluateStringLiteralEquals(mixed $left, AstString $literal): bool {
-			if (!$literal->hasWildcards()) {
+			if (!$literal->isPattern()) {
 				return $left == $literal->getValue();
 			}
 
-			// fnmatch() with FNM_CASEFOLD mirrors SQL LIKE case-insensitive behaviour
-			return fnmatch(WildcardPattern::toFnmatch($literal), self::stringify($left), FNM_CASEFOLD);
+			// Same translation as the SQL regex form; patterns ignore case in memory whatever the column collation, s lets * span newlines
+			$subject = self::stringify($left);
+
+			if (mb_check_encoding($subject, 'UTF-8') && mb_check_encoding($literal->getValue(), 'UTF-8')) {
+				$regex = '/\A' . WildcardPattern::toRegexBody($literal) . '\z/usi';
+			} else {
+				// The u modifier rejects invalid UTF-8, so match byte by byte
+				$regex = '/\A' . WildcardPattern::toByteRegexBody($literal) . '\z/si';
+			}
+
+			$result = preg_match($regex, $subject);
+
+			if ($result === false) {
+				throw new QuelException('Failed to evaluate string pattern: ' . preg_last_error_msg());
+			}
+
+			return $result === 1;
 		}
 		
 		/**

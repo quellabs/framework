@@ -47,7 +47,7 @@
 	 *
 	 * Key responsibilities:
 	 * - Convert binary operations to SQL operators
-	 * - Transform wildcard patterns (*,?) to SQL LIKE syntax (%,_)
+	 * - Translate string patterns (*, ?, [...]) to LIKE, GLOB or regex
 	 * - Handle type checking functions (is_numeric, is_integer, is_float)
 	 * - Process string concatenation, null checks, and parameter binding
 	 * - Support regular expression matching in SQL
@@ -127,7 +127,7 @@
 		 *
 		 * Processes standard binary operations (=, <>, +, -, etc.) between two AST nodes.
 		 * Includes special handling for:
-		 * - Wildcard string patterns (converted to SQL LIKE)
+		 * - String patterns (converted to LIKE, GLOB or regex)
 		 * - Regular expression patterns (converted to SQL REGEXP)
 		 * - Standard comparison and arithmetic operations
 		 *
@@ -141,7 +141,7 @@
 				$rightAst = $ast->getRight();
 				
 				// Check if right side is a wildcard string pattern
-				if ($rightAst instanceof AstString && $rightAst->hasWildcards()) {
+				if ($rightAst instanceof AstString && $rightAst->isPattern()) {
 					return $this->handleWildcardString($rightAst, $ast, $operator);
 				}
 				
@@ -734,24 +734,15 @@
 				return $columnRef;
 			}
 			
-			// In SORT context, find the Column annotation for this property so we can
-			// inspect nullability and type. Filter to Column instances only since a
-			// property may carry multiple annotation types (e.g. Index, Relation).
-			$metadata = $this->entityStore->getMetadata($entityName);
-			$annotations = $metadata->getAnnotations();
-			$columnAnnotations = array_values(array_filter(
-				$annotations[$propertyName] ?? [],
-				fn($annotation) => $annotation instanceof Column
-			));
-			
+			// In SORT context, the Column annotation's nullability and type decide the NULL handling
+			$columnAnnotation = $this->findColumnAnnotation($entityName, $propertyName);
+
 			// No Column annotation found — can't determine nullability, return as-is.
-			if (empty($columnAnnotations)) {
+			if ($columnAnnotation === null) {
 				return $columnRef;
 			}
-			
+
 			// Non-nullable columns sort correctly without COALESCE.
-			$columnAnnotation = $columnAnnotations[0];
-			
 			if (!$columnAnnotation->isNullable()) {
 				return $columnRef;
 			}
@@ -759,6 +750,25 @@
 			// Nullable columns sort as their type's zero value, so NULLs land in the same place on every engine
 			$default = $this->sortDefaultForNull(strtolower($columnAnnotation->getType()));
 			return $default === null ? $columnRef : "COALESCE({$columnRef}, {$default})";
+		}
+
+		/**
+		 * Returns the Column annotation of an entity property, or null when the property has none.
+		 * @param string $entityName Entity class name
+		 * @param string $propertyName Property name
+		 * @return Column|null
+		 */
+		private function findColumnAnnotation(string $entityName, string $propertyName): ?Column {
+			$annotations = $this->entityStore->getMetadata($entityName)->getAnnotations();
+
+			// A property may also carry other annotations, such as Index or a relation
+			foreach ($annotations[$propertyName] ?? [] as $annotation) {
+				if ($annotation instanceof Column) {
+					return $annotation;
+				}
+			}
+
+			return null;
 		}
 
 		/**
@@ -972,19 +982,104 @@
 		}
 		
 		/**
-		 * Converts a comparison against a string with unescaped * or ? wildcards into LIKE / NOT LIKE.
-		 * @param AstString $rightAst The string containing wildcards
+		 * Converts a comparison against a string pattern into LIKE, or into the engine's class-capable form when it has [...] classes.
+		 * @param AstString $rightAst The string pattern
 		 * @param NodeBinary $ast The full expression
 		 * @param string $operator The comparison operator (= or <>)
-		 * @return string The LIKE expression
+		 * @return string The SQL condition
 		 */
 		private function handleWildcardString(AstString $rightAst, NodeBinary $ast, string $operator): string {
 			$leftResult = $this->operandSql($ast->getLeft(), self::OPERATOR_PRECEDENCE[$operator] ?? null, false, false);
-			$likeOperator = $operator === '=' ? ' LIKE ' : ' NOT LIKE ';
-			$pattern = $this->identifierQuoter->quoteStringLiteral(WildcardPattern::toSqlLike($rightAst));
+			$not = $operator === '<>' ? 'NOT ' : '';
+
+			if (!$rightAst->hasCharacterClasses()) {
+				return $this->buildLike($leftResult, WildcardPattern::toSqlLike($rightAst), $not);
+			}
+
+			return match ($this->platform->getDatabaseType()) {
+				'sqlsrv' => $this->buildLike($leftResult, WildcardPattern::toSqlServerLike($rightAst), $not),
+				'sqlite' => "{$leftResult} {$not}GLOB " . $this->identifierQuoter->quoteStringLiteral(WildcardPattern::toGlob($rightAst)),
+				default  => $not . $this->buildClassRegexMatch($rightAst, $ast->getLeft(), $leftResult),
+			};
+		}
+
+		/**
+		 * Builds "expr [NOT ]LIKE 'pattern' ESCAPE '\'".
+		 * @param string $sqlExpression Already-generated SQL for the value being tested
+		 * @param string $pattern LIKE pattern
+		 * @param string $not 'NOT ' to negate, '' otherwise
+		 * @return string
+		 */
+		private function buildLike(string $sqlExpression, string $pattern, string $not): string {
+			$quotedPattern = $this->identifierQuoter->quoteStringLiteral($pattern);
 			$escapeChar = $this->identifierQuoter->quoteStringLiteral(WildcardPattern::ESCAPE_CHAR);
 
-			return "{$leftResult}{$likeOperator}{$pattern} ESCAPE {$escapeChar}";
+			return "{$sqlExpression} {$not}LIKE {$quotedPattern} ESCAPE {$escapeChar}";
+		}
+
+		/**
+		 * Matches a class pattern with an anchored regex; for a plain column, a LIKE with each class as _ is ANDed in front so an index can still narrow the scan.
+		 * @param AstString $pattern The string pattern
+		 * @param AstInterface $left The tested operand
+		 * @param string $leftResult Already-generated SQL for the tested operand
+		 * @return string Parenthesized SQL condition
+		 * @throws \RuntimeException On MySQL before 8.0, or on MySQL or PostgreSQL for a binary or blob column
+		 */
+		private function buildClassRegexMatch(AstString $pattern, AstInterface $left, string $leftResult): string {
+			// MySQL before 8.0 has only the byte-wise Henry Spencer REGEXP, which rejects (?s) and \z and reads \ inside a class literally
+			if ($this->platform->getDatabaseType() === 'mysql' && !$this->platform->supportsRegexpLike()) {
+				throw new \RuntimeException(
+					'Character classes in string patterns require MySQL 8.0 or later; ' .
+					'escape a literal [ or ] with a backslash.'
+				);
+			}
+
+			// MySQL's regex functions reject binary strings (ER_CHARACTER_SET_MISMATCH from 8.0.22); PostgreSQL has no ~ operator for bytea
+			$binaryRejectingEngines = ['mysql' => 'MySQL', 'pgsql' => 'PostgreSQL'];
+			$engineName = $binaryRejectingEngines[$this->platform->getDatabaseType()] ?? null;
+
+			if ($engineName !== null && $this->isBinaryColumn($left)) {
+				throw new \RuntimeException(
+					"Character classes in string patterns are not supported on {$engineName} binary or blob columns, " .
+					"because {$engineName}'s regular expression matching rejects binary strings; " .
+					'escape a literal [ or ] with a backslash.'
+				);
+			}
+
+			$body = WildcardPattern::toRegexBody($pattern);
+
+			// PostgreSQL's $ only matches at the very end and . already matches newlines; ICU and PCRE need (?s) and \z for that
+			$regex = $this->platform->getDatabaseType() === 'pgsql' ? "^{$body}$" : "(?s)^{$body}\\z";
+			$regexMatch = $this->buildRegexMatch($leftResult, $regex);
+
+			if (!$left instanceof AstIdentifier) {
+				return "({$regexMatch})";
+			}
+
+			return '(' . $this->buildLike($leftResult, WildcardPattern::toSqlLike($pattern), '') . " AND {$regexMatch})";
+		}
+
+		/**
+		 * Returns true when the operand is a plain entity column (range.column) mapped to a binary or blob type.
+		 * @param AstInterface $operand The tested operand
+		 * @return bool
+		 */
+		private function isBinaryColumn(AstInterface $operand): bool {
+			if (!$operand instanceof AstIdentifier) {
+				return false;
+			}
+
+			$entityName = $operand->getEntityName();
+			$columnNode = $operand->getNext();
+
+			// A longer chain is a JSON path, whose extracted value is not binary
+			if (empty($entityName) || $columnNode === null || $columnNode->hasNext()) {
+				return false;
+			}
+
+			$column = $this->findColumnAnnotation($entityName, $columnNode->getName());
+
+			return $column !== null && in_array(strtolower($column->getType()), ['binary', 'blob'], true);
 		}
 		
 		/**
