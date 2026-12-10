@@ -5,7 +5,7 @@
 	use PHPUnit\Framework\Attributes\DataProvider;
 	use PHPUnit\Framework\TestCase;
 	use Psr\Log\NullLogger;
-	use Quellabs\Canvas\Scheduler\Runner\TaskRunnerFactory;
+	use Quellabs\Canvas\Scheduler\Runner\StrategyTimeout;
 	use Quellabs\Canvas\Tests\Fixtures\Scheduler\ScriptedJob;
 	use Quellabs\Contracts\Scheduler\TaskException;
 	use Quellabs\Contracts\Scheduler\TaskTimeoutException;
@@ -24,14 +24,27 @@
 		}
 
 		/**
-		 * Runs the job with the given behavior and time limit.
+		 * Runs the job with the given behavior and time limit, without showing its output.
 		 * @param string $behavior
 		 * @param int $timeout
 		 * @return void
 		 */
 		private function runJob(string $behavior, int $timeout): void {
 			putenv("SCRIPTED_JOB={$behavior}");
-			TaskRunnerFactory::create($timeout, new NullLogger())->run(new ScriptedJob());
+			
+			$runner = new class($timeout, new NullLogger()) extends StrategyTimeout {
+				
+				/**
+				 * Keeps the job's output off the console.
+				 * @param string $outputFile
+				 * @param string $errorFile
+				 * @return void
+				 */
+				protected function forwardOutput(string $outputFile, string $errorFile): void {
+				}
+			};
+			
+			$runner->run(new ScriptedJob());
 		}
 
 		/**
