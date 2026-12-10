@@ -22,9 +22,9 @@
 		protected ?int $id = null;
 
 		/**
-		 * @Orm\ManyToOne(targetEntity=RelDivOrderEntity::class, localColumn="orderId")
+		 * @Orm\ManyToOne(targetEntity=RelDivOrderEntity::class, localColumn="orderId", fetch="LAZY")
 		 */
-		#[ManyToOne(targetEntity: RelDivOrderEntity::class, localColumn: "orderId")]
+		#[ManyToOne(targetEntity: RelDivOrderEntity::class, localColumn: "orderId", fetch: "LAZY")]
 		public ?RelDivOrderEntity $order = null;
 
 		/**

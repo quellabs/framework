@@ -9,6 +9,7 @@
 	use Quellabs\ObjectQuel\Exception\EntityNotFoundException;
 	use Quellabs\ObjectQuel\OrmException;
 	use Quellabs\ObjectQuel\ProxyGenerator\ProxyInterface;
+	use Quellabs\ObjectQuel\Tests\Fixtures\RelationshipEntities\RelDivOrderEntity;
 	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
 
 	/**
@@ -17,7 +18,7 @@
 	class EntityManagerRefreshTest extends ObjectQuelTestCase {
 
 		/** @var string[] Tables emptied before each test */
-		protected array $truncateTables = ['posts', 'users', 'versioned_entities'];
+		protected array $truncateTables = ['posts', 'users', 'versioned_entities', 'rel_div_order_items', 'rel_div_orders'];
 
 		/**
 		 * Two users, with one post by the first.
@@ -115,7 +116,7 @@
 		}
 
 		/**
-		 * A loaded collection is read again, but only when it is used.
+		 * A loaded eager collection is read again at once.
 		 * @return void
 		 */
 		public function testRefreshReloadsACollection(): void {
@@ -124,13 +125,32 @@
 			$this->exec("INSERT INTO posts (id, title, content, published, created_at, test_enum, test_json, user_id) VALUES (2, 'Second', '', FALSE, '2025-06-01 12:00:00', 'pending', '{}', 1)");
 
 			$this->em->refresh($user);
-			$this->assertFalse($user->posts->isInitialized());
-			$this->assertNull($this->em->getUnitOfWork()->findEntity(PostEntity::class, ['id' => 2]));
+			$this->assertNotNull($this->em->getUnitOfWork()->findEntity(PostEntity::class, ['id' => 2]));
 			$this->assertCount(2, $user->posts);
 
 			$this->exec('DELETE FROM posts WHERE id = 1');
 			$this->em->refresh($user);
 			$this->assertCount(1, $user->posts);
+
+			$this->exec('DELETE FROM posts');
+			$this->em->refresh($user);
+			$this->assertCount(0, $user->posts);
+		}
+
+		/**
+		 * A loaded lazy collection is read again when it is used.
+		 * @return void
+		 */
+		public function testRefreshResetsALazyCollection(): void {
+			$this->exec('INSERT INTO rel_div_orders (id, customer_id) VALUES (1, NULL)');
+			$this->exec('INSERT INTO rel_div_order_items (id, order_id) VALUES (1, 1)');
+			$order = $this->em->find(RelDivOrderEntity::class, 1);
+			$this->assertCount(1, $order->items);
+			$this->exec('INSERT INTO rel_div_order_items (id, order_id) VALUES (2, 1)');
+
+			$this->em->refresh($order);
+			$this->assertFalse($order->items->isInitialized());
+			$this->assertCount(2, $order->items);
 		}
 
 		/**
