@@ -32,7 +32,7 @@
     "classmap-authoritative": true
   },
   "require": {
-    "predis/predis": "^2.0",
+    "predis/predis": "^3.7.1",
     "quellabs/canvas": "^1.0",
     "quellabs/contracts": "^1.0",
     "quellabs/dependency-injection": "^1.0",
