@@ -186,7 +186,7 @@
 		}
 
 		/**
-		 * Arithmetic with a NULL operand is NULL instead of treating NULL as zero.
+		 * Arithmetic with a NULL operand is NULL.
 		 * @param string $operator
 		 * @return void
 		 */
