@@ -116,6 +116,18 @@
 				$this->assertStringNotContainsString('j.', $sql);
 			}
 
-			$this->assertCount($holds ? 1 : 0, self::em()->getAll($query));
+			$this->assertSame($holds ? ['hit'] : [], $this->matchedTags(self::em()->getAll($query)));
+		}
+
+		/**
+		 * Returns the JSON tags of result rows that matched a JSON row. A NULL-tolerant condition such as
+		 * ifnull() left-joins the JSON range, so a failing condition can still return the user with a null tag.
+		 * @param array<int, array<string, mixed>> $rows
+		 * @return array<int, mixed>
+		 */
+		private function matchedTags(array $rows): array {
+			$tags = array_column($rows, 'j.tag');
+
+			return array_values(array_filter($tags, fn($tag) => $tag !== null));
 		}
 	}
