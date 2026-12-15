@@ -318,7 +318,7 @@
 					"total" := "_routine"."total" + "_routine"."n" * 2;
 					"total" := "_routine"."total" - ("_routine"."n" - 1);
 					"total" := "_routine"."total" * ("_routine"."n" + 1);
-					"total" := "_routine"."total" / ("_routine"."n" * 2);
+					"total" := CAST("_routine"."total" AS NUMERIC) / NULLIF("_routine"."n" * 2, 0);
 					RETURN "_routine"."total";
 				END;
 				$body$;
