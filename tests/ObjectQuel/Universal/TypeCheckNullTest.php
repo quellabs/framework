@@ -6,7 +6,7 @@
 	use Quellabs\ObjectQuel\EntityManager;
 
 	/**
-	 * is_numeric(), is_integer() and is_float() return NULL for a NULL value, in the database and in memory.
+	 * is_numeric(), is_integer() and is_float() return false for a NULL value, in the database and in memory.
 	 */
 	class TypeCheckNullTest extends TestCase {
 
@@ -107,33 +107,44 @@
 		}
 
 		/**
-		 * A numeric column of a left-joined range without a match is NULL, so every check yields NULL.
+		 * Columns of a left-joined range without a match are NULL, so every check yields false.
+		 * p.id is numeric-typed; p.title is text and goes through a regexp match.
 		 * @return void
 		 */
-		public function testChecksOnNullColumnAreNull(): void {
+		public function testChecksOnNullColumnAreFalse(): void {
 			$row = $this->fetchRow("
-				range of u is App\\Entities\\UserEntity
-				range of p is App\\Entities\\PostEntity via u.id = p.userId
-				retrieve (n = is_numeric(p.id), i = is_integer(p.id), f = is_float(p.id))
+				range of u is App\Entities\UserEntity
+				range of p is App\Entities\PostEntity via u.id = p.userId
+				retrieve (n = is_numeric(p.id), i = is_integer(p.id), f = is_float(p.id), t = is_numeric(p.title))
 				where u.id = {$this->userId}
 			");
 
-			$this->assertNull($row['n']);
-			$this->assertNull($row['i']);
-			$this->assertNull($row['f']);
+			$this->assertCheckResult(false, $row['n']);
+			$this->assertCheckResult(false, $row['i']);
+			$this->assertCheckResult(false, $row['f']);
+			$this->assertCheckResult(false, $row['t']);
 		}
 
 		/**
-		 * A check on a NULL column doesn't hold in a condition.
+		 * A check on a NULL column doesn't hold in a condition, and its negation does.
 		 * @return void
 		 */
 		public function testCheckOnNullColumnDoesNotMatch(): void {
-			$this->assertCount(0, self::em()->getAll("
-				range of u is App\\Entities\\UserEntity
-				range of p is App\\Entities\\PostEntity via u.id = p.userId
-				retrieve (u.id)
-				where u.id = {$this->userId} and is_numeric(p.id)
-			"));
+			foreach (['is_numeric(p.id)', 'is_numeric(p.title)'] as $check) {
+				$this->assertCount(0, self::em()->getAll("
+					range of u is App\Entities\UserEntity
+					range of p is App\Entities\PostEntity via u.id = p.userId
+					retrieve (u.id)
+					where u.id = {$this->userId} and {$check}
+				"), $check);
+
+				$this->assertCount(1, self::em()->getAll("
+					range of u is App\Entities\UserEntity
+					range of p is App\Entities\PostEntity via u.id = p.userId
+					retrieve (u.id)
+					where u.id = {$this->userId} and not {$check}
+				"), "not {$check}");
+			}
 		}
 
 		/**
@@ -142,7 +153,7 @@
 		 */
 		public function testChecksOnNonNullColumnAreDefinite(): void {
 			$row = $this->fetchRow("
-				range of u is App\\Entities\\UserEntity
+				range of u is App\Entities\UserEntity
 				retrieve (n = is_numeric(u.id), f = is_float(u.id))
 				where u.id = {$this->userId} and is_integer(u.id)
 			");
@@ -152,20 +163,20 @@
 		}
 
 		/**
-		 * A null literal yields NULL, so neither the check nor its negation holds.
+		 * A null literal is not a number, so the check is false and its negation holds.
 		 * @return void
 		 */
-		public function testNullLiteralIsNull(): void {
+		public function testNullLiteralIsFalse(): void {
 			$row = $this->fetchRow("
-				range of u is App\\Entities\\UserEntity
+				range of u is App\Entities\UserEntity
 				retrieve (n = is_numeric(null))
 				where u.id = {$this->userId}
 			");
 
-			$this->assertNull($row['n']);
+			$this->assertCheckResult(false, $row['n']);
 
-			$this->assertCount(0, self::em()->getAll("
-				range of u is App\\Entities\\UserEntity
+			$this->assertCount(1, self::em()->getAll("
+				range of u is App\Entities\UserEntity
 				retrieve (u.id)
 				where u.id = {$this->userId} and not is_numeric(null)
 			"));
@@ -177,7 +188,7 @@
 		 */
 		public function testLiteralChecksAreRenderedOnce(): void {
 			$row = $this->fetchRow("
-				range of u is App\\Entities\\UserEntity
+				range of u is App\Entities\UserEntity
 				retrieve (i = is_integer(2), f = is_integer(1.5), b = is_numeric(true))
 				where u.id = {$this->userId}
 			");
@@ -188,24 +199,30 @@
 		}
 
 		/**
-		 * In memory, a NULL JSON field yields NULL and doesn't match; a numeric one does.
+		 * In memory, a NULL JSON field yields false; a numeric one yields true.
 		 * @return void
 		 */
-		public function testInMemoryChecksOnNullAreNull(): void {
+		public function testInMemoryChecksOnNullAreFalse(): void {
 			$row = $this->fetchRow("
 				range of j is {$this->jsonSource()}
 				retrieve (n = is_numeric(j.missing), i = is_integer(j.missing), f = is_float(j.missing), a = is_numeric(j.amount))
 			");
 
-			$this->assertNull($row['n']);
-			$this->assertNull($row['i']);
-			$this->assertNull($row['f']);
+			$this->assertCheckResult(false, $row['n']);
+			$this->assertCheckResult(false, $row['i']);
+			$this->assertCheckResult(false, $row['f']);
 			$this->assertCheckResult(true, $row['a']);
 
 			$this->assertCount(0, self::em()->getAll("
 				range of j is {$this->jsonSource()}
 				retrieve (j.amount)
 				where is_numeric(j.missing)
+			"));
+
+			$this->assertCount(1, self::em()->getAll("
+				range of j is {$this->jsonSource()}
+				retrieve (j.amount)
+				where not is_numeric(j.missing)
 			"));
 		}
 	}
