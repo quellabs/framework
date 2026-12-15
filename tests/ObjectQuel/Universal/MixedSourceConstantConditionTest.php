@@ -241,9 +241,9 @@
 		 */
 		public static function joinedConditions(): array {
 			return [
-				'left join'                          => ['u.id = j.uid', 2],
+				'left join'                          => ['u.id = j.uid', 3],
 				'left join and false constant'       => ['u.id = j.uid and 1 = 2', 0],
-				'left join and true constant'        => ['u.id = j.uid and 2 = 2', 2],
+				'left join and true constant'        => ['u.id = j.uid and 2 = 2', 3],
 				'left join and json or false const'  => ['u.id = j.uid and (j.flag = 1 or 1 = 2)', 1],
 				'inner join'                         => ['u.id = j.uid and j.flag = 1', 1],
 				'inner join and false constant'      => ['u.id = j.uid and j.flag = 1 and 1 = 2', 0],

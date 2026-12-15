@@ -343,7 +343,7 @@
 					SET @total = @total + @n * 2;
 					SET @total = @total - (@n - 1);
 					SET @total = @total * (@n + 1);
-					SET @total = @total / (@n * 2);
+					SET @total = CAST(@total AS FLOAT) / NULLIF(@n * 2, 0);
 					RETURN @total;
 				END;
 				SQL, $sql);
