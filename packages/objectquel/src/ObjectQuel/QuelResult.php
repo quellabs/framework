@@ -10,7 +10,7 @@
 	use Quellabs\ObjectQuel\Execution\Hydration\EntityHydrator;
 	use Quellabs\ObjectQuel\Execution\Hydration\RelationshipLoader;
 	use Quellabs\ObjectQuel\Execution\Hydration\ResultTransformer;
-	use Quellabs\ObjectQuel\Execution\EntityFinder;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\UnitOfWork;
 	
 	/**

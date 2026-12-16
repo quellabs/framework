@@ -31,7 +31,7 @@
 	use Quellabs\ObjectQuel\Execution\QueryBuilder;
 	use Quellabs\ObjectQuel\Execution\QueryExecutor;
 	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
-	use Quellabs\ObjectQuel\Execution\EntityFinder;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\Persistence\CascadeHandler;
 	use Quellabs\ObjectQuel\Persistence\EntityPersister;
 	use Quellabs\ObjectQuel\Planner\QueryPlan\QueryPlan;

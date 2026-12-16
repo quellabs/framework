@@ -4,7 +4,7 @@
 	
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
-	use Quellabs\ObjectQuel\Execution\EntityFinder;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	
 	/**
 	 * Collection class for managing entities with lazy-loading capabilities.
