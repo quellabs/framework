@@ -346,14 +346,8 @@
 		}
 		
 		/**
-		 * Returns planner decisions and generated SQL for a retrieve query
-		 * without executing it. Combines explain() with a SQL dry-run into one
-		 * coherent result.
-		 *
-		 * DDL and write-verb statements have no optimizer/planner pipeline to
-		 * report decisions from, and replaying them via the retrieve
-		 * pipeline's dry-run executor would re-run the write for real — so
-		 * they're rejected outright rather than explained.
+		 * Returns planner decisions and generated SQL for a retrieve query without executing it.
+		 * DDL and write verbs are rejected, since replaying them in the dry run would perform the write.
 		 * @param string $query The ObjectQuel query string
 		 * @param array<int|string, mixed> $parameters Query parameters
 		 * @return QueryPlan Planning decisions and generated SQL
