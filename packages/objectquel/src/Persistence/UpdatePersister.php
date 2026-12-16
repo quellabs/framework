@@ -3,7 +3,7 @@
 	namespace Quellabs\ObjectQuel\Persistence;
 
 	use Quellabs\ObjectQuel\EntityStore;
-	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
@@ -35,8 +35,8 @@
 		 */
 		private PropertyHandler $propertyHandler;
 
-		/** @var QueryExecutor Executes the generated `replace` statement */
-		private QueryExecutor $queryExecutor;
+		/** @var LoggingQueryExecutor Executes the generated `replace` statement */
+		private LoggingQueryExecutor $queryExecutor;
 
 		/**
 		 * Handles the post-update version readback (see persist()).
@@ -47,9 +47,9 @@
 		/**
 		 * UpdatePersister constructor
 		 * @param UnitOfWork $unitOfWork
-		 * @param QueryExecutor $queryExecutor
+		 * @param LoggingQueryExecutor $queryExecutor
 		 */
-		public function __construct(UnitOfWork $unitOfWork, QueryExecutor $queryExecutor) {
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor) {
 			$this->unitOfWork = $unitOfWork;
 			$this->queryExecutor = $queryExecutor;
 			$this->entityStore = $unitOfWork->getEntityStore();

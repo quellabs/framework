@@ -9,7 +9,7 @@
 	use Quellabs\SignalHub\Slot;
 
 	/**
-	 * Tests the slow-query log and development-mode debug signal written by QueryExecutor.
+	 * Tests the slow-query log and development-mode debug signal written by LoggingQueryExecutor.
 	 */
 	class QueryLoggingTest extends ObjectQuelTestCase {
 

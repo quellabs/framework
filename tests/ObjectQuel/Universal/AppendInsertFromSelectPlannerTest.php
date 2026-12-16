@@ -120,7 +120,7 @@
 		/**
 		 * Mirrors AppendTest::testAppendSucceedsWithDevelopmentModeDebugSignalEnabled():
 		 * development mode's debug signal never recompiles a write-verb
-		 * statement (see QueryExecutor::executeQuery()/explainQuery()),
+		 * statement (see LoggingQueryExecutor::executeQuery()/QueryExecutor::explainQuery()),
 		 * so a planner-routed insert-from-select can't cause it to throw
 		 * 'not_plannable' either. Confirms the real write still succeeds.
 		 */

@@ -3,7 +3,7 @@
 	namespace Quellabs\ObjectQuel\Persistence;
 
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
-	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\OrmException;
 	use Quellabs\ObjectQuel\UnitOfWork;
 
@@ -24,9 +24,9 @@
 		/**
 		 * EntityPersister constructor
 		 * @param UnitOfWork $unitOfWork Supplies entity state, metadata and the connection
-		 * @param QueryExecutor $queryExecutor Executes the generated write statements
+		 * @param LoggingQueryExecutor $queryExecutor Executes the generated write statements
 		 */
-		public function __construct(UnitOfWork $unitOfWork, QueryExecutor $queryExecutor) {
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor) {
 			$this->insertPersister = new InsertPersister($unitOfWork, $queryExecutor);
 			$this->updatePersister = new UpdatePersister($unitOfWork, $queryExecutor);
 			$this->deletePersister = new DeletePersister($unitOfWork, $queryExecutor);

@@ -3,7 +3,7 @@
 	namespace Quellabs\ObjectQuel\Persistence;
 
 	use Quellabs\ObjectQuel\EntityStore;
-	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
@@ -29,15 +29,15 @@
 		 */
 		private PropertyHandler $propertyHandler;
 
-		/** @var QueryExecutor Executes the generated `delete` statement */
-		private QueryExecutor $queryExecutor;
+		/** @var LoggingQueryExecutor Executes the generated `delete` statement */
+		private LoggingQueryExecutor $queryExecutor;
 
 		/**
 		 * DeletePersister constructor
 		 * @param UnitOfWork $unitOfWork
-		 * @param QueryExecutor $queryExecutor
+		 * @param LoggingQueryExecutor $queryExecutor
 		 */
-		public function __construct(UnitOfWork $unitOfWork, QueryExecutor $queryExecutor) {
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor) {
 			$this->entityStore = $unitOfWork->getEntityStore();
 			$this->propertyHandler = $unitOfWork->getPropertyHandler();
 			$this->queryExecutor = $queryExecutor;

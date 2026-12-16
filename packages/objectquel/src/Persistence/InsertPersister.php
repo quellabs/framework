@@ -4,7 +4,7 @@
 
 	use Quellabs\ObjectQuel\Annotations\Orm\PrimaryKeyStrategy;
 	use Quellabs\ObjectQuel\EntityStore;
-	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
@@ -23,8 +23,8 @@
 		/** @var UnitOfWork Supplies the connection for primary-key generation */
 		private UnitOfWork $unitOfWork;
 
-		/** @var QueryExecutor Executes the generated `append` statement */
-		private QueryExecutor $queryExecutor;
+		/** @var LoggingQueryExecutor Executes the generated `append` statement */
+		private LoggingQueryExecutor $queryExecutor;
 
 		/**
 		 * The EntityStore that maintains metadata about entities and their mappings
@@ -58,10 +58,10 @@
 		/**
 		 * InsertPersister constructor
 		 * @param UnitOfWork $unitOfWork
-		 * @param QueryExecutor $queryExecutor
+		 * @param LoggingQueryExecutor $queryExecutor
 		 * @param PrimaryKeyFactory|null $factory Factory for creating primary keys
 		 */
-		public function __construct(UnitOfWork $unitOfWork, QueryExecutor $queryExecutor, ?PrimaryKeyFactory $factory = null) {
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor, ?PrimaryKeyFactory $factory = null) {
 			$this->unitOfWork = $unitOfWork;
 			$this->queryExecutor = $queryExecutor;
 			$this->entityStore = $unitOfWork->getEntityStore();

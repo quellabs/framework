@@ -31,6 +31,7 @@
 	use Quellabs\ObjectQuel\ProxyGenerator\ProxyInterface;
 	use Quellabs\ObjectQuel\Execution\QueryBuilder;
 	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Persistence\CascadeHandler;
 	use Quellabs\ObjectQuel\Persistence\EntityPersister;
 	use Quellabs\ObjectQuel\Planner\QueryPlan\QueryPlan;
@@ -56,6 +57,7 @@
 		protected QueryBuilder $queryBuilder;
 		protected PropertyHandler $propertyHandler;
 		protected QueryExecutor $queryExecutor;
+		protected LoggingQueryExecutor $loggingQueryExecutor;
 		protected EntityPersister $entityPersister;
 		protected CascadeHandler $cascadeHandler;
 		
@@ -73,7 +75,8 @@
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
 			$this->queryBuilder = new QueryBuilder($this->entityStore);
 			$this->queryExecutor = new QueryExecutor($this);
-			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->queryExecutor);
+			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
+			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->loggingQueryExecutor);
 			$this->cascadeHandler = new CascadeHandler($this);
 			$this->propertyHandler = new PropertyHandler();
 		}
@@ -206,7 +209,7 @@
 		 * @throws QuelException
 		 */
 		public function executeQuery(string $query, array $parameters = []): ?QuelResult {
-			return $this->queryExecutor->executeQuery($query, $parameters);
+			return $this->loggingQueryExecutor->executeQuery($query, $parameters);
 		}
 		
 		/**
