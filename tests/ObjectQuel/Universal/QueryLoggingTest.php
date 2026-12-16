@@ -5,6 +5,10 @@
 	use App\Entities\UserEntity;
 	use Quellabs\ObjectQuel\Collections\EntityCollection;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Exception\QuelException;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
+	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Planner\QueryPlan\QueryPlan;
 	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
 	use Quellabs\SignalHub\SignalHubLocator;
 	use Quellabs\SignalHub\Slot;
@@ -128,6 +132,60 @@
 		}
 
 		/**
+		 * SQL run by a public explainQuery() call stays out of an enclosing recording.
+		 * @return void
+		 */
+		public function testExplainQueryKeepsItsSqlOutOfTheEnclosingRecording(): void {
+			$connection = $this->em->getConnection();
+			$connection->beginSqlRecording();
+
+			// A window makes the dry run execute pagination's key query
+			try {
+				$this->em->explainQuery('range of u is App\Entities\UserEntity retrieve (u) sort by u.id window 0, 10');
+			} finally {
+				$enclosingSql = $connection->endSqlRecording();
+			}
+
+			$this->assertSame([], $enclosingSql);
+		}
+
+		/**
+		 * In development mode, a query whose explain fails still returns its result and emits an empty plan.
+		 * @return void
+		 */
+		public function testFailingExplainDoesNotFailTheExecutedQuery(): void {
+			$queryExecutor = new class(
+				$this->em->getConnection(),
+				$this->em->getEntityStore(),
+				$this->em->getUnitOfWork(),
+				$this->em->getConfiguration(),
+				$this->em
+			) extends QueryExecutor {
+				/**
+				 * Fails the way a planner error during the explain would.
+				 * @param string $query
+				 * @param array<int|string, mixed> $parameters
+				 * @return QueryPlan
+				 * @throws QuelException
+				 */
+				public function explainQuery(string $query, array $parameters = []): QueryPlan {
+					throw new QuelException('Planner failure', 'planner_error');
+				}
+			};
+
+			$loggingExecutor = new LoggingQueryExecutor($queryExecutor, $this->em->getConfiguration());
+			$result = null;
+
+			$captured = $this->captureDebugSignals(function () use ($loggingExecutor, &$result): void {
+				$result = $loggingExecutor->executeQuery('range of u is App\Entities\UserEntity retrieve (u.username)');
+			});
+
+			$this->assertNotNull($result);
+			$this->assertCount(1, $captured);
+			$this->assertSame([], $captured[0]['query_plan']->getSql());
+		}
+
+		/**
 		 * Creates an EntityManager that logs every query to the given slow-query log.
 		 * The shared configuration is restored afterwards, as the log writer is set up at construction.
 		 * @param string $logPath
@@ -153,6 +211,7 @@
 		 */
 		private function captureDebugSignals(callable $action): array {
 			$configuration = $this->em->getConfiguration();
+			$previousDevelopmentMode = $configuration->getDevelopmentMode();
 			$configuration->setDevelopmentMode(true);
 
 			$signal = SignalHubLocator::getInstance()->getSignal('debug.database.query');
@@ -169,7 +228,7 @@
 				$action();
 			} finally {
 				$signal->disconnect($slot);
-				$configuration->setDevelopmentMode(false);
+				$configuration->setDevelopmentMode($previousDevelopmentMode);
 			}
 
 			return $captured;

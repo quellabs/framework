@@ -371,7 +371,14 @@
 				throw new QuelException("explain is not supported for DDL or write-verb statements", 'not_plannable');
 			}
 
-			return $this->explainRetrieveQuery($query, $parameters);
+			// The dry run still runs pagination's key query; recording it apart keeps it out of any enclosing recording
+			$this->connection->beginSqlRecording();
+
+			try {
+				return $this->explainRetrieveQuery($query, $parameters);
+			} finally {
+				$this->connection->endSqlRecording();
+			}
 		}
 
 		/**

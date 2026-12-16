@@ -91,24 +91,13 @@
 		 * @param array<int|string, mixed> $parameters Query parameters
 		 * @param float $duration Execution time in seconds
 		 * @return void
-		 * @throws QuelException
 		 */
 		private function emitDebugSignal(string $query, array $parameters, float $duration): void {
-			// The explain still runs pagination's key query; recording it apart keeps it out of any enclosing query's entry
-			$connection = $this->queryExecutor->getConnection();
-			$connection->beginSqlRecording();
-
-			// DDL and write verbs can't be explained without running them again, so they get an empty plan
+			// The query already ran, so one that can't be explained, such as DDL or a write verb, gets an empty plan
 			try {
 				$plan = $this->queryExecutor->explainQuery($query, $parameters);
-			} catch (QuelException $e) {
-				if ($e->type !== 'not_plannable') {
-					throw $e;
-				}
-
+			} catch (QuelException|\ReflectionException) {
 				$plan = new QueryPlan([], []);
-			} finally {
-				$connection->endSqlRecording();
 			}
 
 			$this->debugQuerySignal->emit([
