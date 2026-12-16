@@ -4,6 +4,7 @@
 
 	use PHPUnit\Framework\TestCase;
 	use Quellabs\ObjectQuel\Annotations\Orm\Cascade;
+	use Quellabs\ObjectQuel\Execution\QueryExecutor;
 	use Quellabs\ObjectQuel\Persistence\CascadeHandler;
 
 	/**
@@ -21,8 +22,21 @@
 	 */
 	class CascadeStrategyTest extends TestCase {
 
+		/**
+		 * Creates a cascade handler on the shared test EntityManager's unit of work.
+		 * @return CascadeHandler
+		 */
 		private static function cascadeHandler(): CascadeHandler {
-			return new CascadeHandler($GLOBALS['test_em']);
+			$entityManager = $GLOBALS['test_em'];
+
+			$queryExecutor = new QueryExecutor(
+				$entityManager->getConnection(),
+				$entityManager->getEntityStore(),
+				$entityManager->getUnitOfWork(),
+				$entityManager->getConfiguration()
+			);
+
+			return new CascadeHandler($entityManager->getUnitOfWork(), $queryExecutor->getEntityFinder());
 		}
 
 		private function invokeShouldCascadeRemove(Cascade $cascade): bool {

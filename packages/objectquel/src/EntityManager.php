@@ -79,7 +79,7 @@
 			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
 			$this->entityFinder = $this->queryExecutor->getEntityFinder();
 			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->loggingQueryExecutor);
-			$this->cascadeHandler = new CascadeHandler($this);
+			$this->cascadeHandler = new CascadeHandler($this->unitOfWork, $this->entityFinder);
 			$this->propertyHandler = new PropertyHandler();
 		}
 		
