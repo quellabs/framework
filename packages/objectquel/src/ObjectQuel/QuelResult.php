@@ -2,6 +2,7 @@
 	
 	namespace Quellabs\ObjectQuel\ObjectQuel;
 	
+	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\HydrationException;
@@ -72,6 +73,7 @@
 		 * Builds a QuelResult for a `retrieve` query: hydrates the raw rows
 		 * into entities/arrays, loads relationships, and applies
 		 * application-side sorting when needed.
+		 * @param EntityManager $entityManager Passed only to the constructors of lazy proxies
 		 * @param UnitOfWork $unitOfWork Identity map the hydrated entities are registered in
 		 * @param EntityStore $entityStore Entity metadata
 		 * @param EntityFinder $entityFinder Loads lazy relations on first access
@@ -84,10 +86,10 @@
 		 * @throws \DateInvalidTimeZoneException
 		 * @throws \DateMalformedStringException
 		 */
-		public static function fromRetrieve(UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve, array $data): self {
+		public static function fromRetrieve(EntityManager $entityManager, UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve, array $data): self {
 			// Initialize helper objects
 			$entityHydrator = new EntityHydrator($unitOfWork, $entityStore);
-			$relationshipLoader = new RelationshipLoader($unitOfWork, $entityStore, $entityFinder, $retrieve);
+			$relationshipLoader = new RelationshipLoader($entityManager, $unitOfWork, $entityStore, $entityFinder, $retrieve);
 			$resultTransformer = new ResultTransformer();
 
 			// Determine if sorting should be done in application logic

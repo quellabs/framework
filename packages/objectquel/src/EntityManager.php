@@ -75,7 +75,7 @@
 			$this->propertyHandler = new PropertyHandler();
 
 			// Query layer
-			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration);
+			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration, $this);
 			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
 			$this->entityFinder = $this->queryExecutor->getEntityFinder();
 

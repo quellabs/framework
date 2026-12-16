@@ -33,7 +33,8 @@
 				$entityManager->getConnection(),
 				$entityManager->getEntityStore(),
 				$entityManager->getUnitOfWork(),
-				$entityManager->getConfiguration()
+				$entityManager->getConfiguration(),
+				$entityManager
 			);
 
 			return new CascadeHandler($entityManager->getUnitOfWork(), $queryExecutor->getEntityFinder());

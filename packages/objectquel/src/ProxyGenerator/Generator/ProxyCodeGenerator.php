@@ -26,7 +26,7 @@
 			"int", "float", "bool", "string", "array", "object", "resource", "null",
 			"callable", "iterable", "mixed", "false", "true", "void", "static", "never",
 		];
-
+		
 		/**
 		 * @param EntityStore $entityStore
 		 */
@@ -34,7 +34,7 @@
 			$this->entityStore = $entityStore;
 			$this->reflectionHandler = $entityStore->getReflectionHandler();
 		}
-
+		
 		/**
 		 * Generates the complete proxy class source for a given entity.
 		 * @param class-string $entity Fully-qualified entity class name
@@ -90,7 +90,7 @@
 			// The backslash before the FQCN must sit outside the interpolation block;
 			// otherwise PHP treats \{ as an escape sequence and emits it literally.
 			$extends = '\\' . $fqcn;
-
+			
 			return trim(<<<PHP
 <?php
 
@@ -265,7 +265,7 @@ PHP
 				$parentCtorCall = "";
 			}
 			
-			// Append entity constructor args after $initializer only when present,
+			// Append entity constructor args after $entityManager only when present,
 			// avoiding a trailing comma in the signature when the entity has none.
 			$ctorExtraArgs = $ctorDeclaration !== '' ? ", {$ctorDeclaration}" : '';
 			
@@ -275,6 +275,12 @@ PHP
 			
 			$result = [];
 			$result[] = <<<PHP
+
+    /**
+     * The EntityManager instance used to lazy-load entity data from the database.
+     * @var \Quellabs\ObjectQuel\EntityManager
+     */
+    protected \Quellabs\ObjectQuel\EntityManager \$entityManager;
 
     /**
      * Whether the proxy has been initialized with actual entity data.
@@ -292,9 +298,11 @@ PHP
 
     /**
      * Creates an uninitialised proxy. Entity data is loaded on first access.
+     * @param \Quellabs\ObjectQuel\EntityManager \$entityManager
      * @param \Closure \$initializer Called by doInitialize() to load entity data into this proxy.
      */
-    public function __construct(\Closure \$initializer{$ctorExtraArgs}) {
+    public function __construct(\Quellabs\ObjectQuel\EntityManager \$entityManager, \Closure \$initializer{$ctorExtraArgs}) {
+        \$this->entityManager = \$entityManager;
         \$this->initialized   = false;
         \$this->initializer   = \$initializer;
         {$parentCtorCall}

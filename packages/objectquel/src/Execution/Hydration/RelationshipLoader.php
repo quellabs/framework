@@ -2,6 +2,7 @@
 	
 	namespace Quellabs\ObjectQuel\Execution\Hydration;
 	
+	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\UnitOfWork;
@@ -31,14 +32,19 @@
 		private EntityStore $entityStore;
 		private PropertyHandler $propertyHandler;
 
+		/** @var EntityManager Passed only to the constructors of lazy proxies, which store it */
+		private EntityManager $entityManager;
+
 		/**
 		 * RelationshipLoader constructor
+		 * @param EntityManager $entityManager Passed only to the constructors of lazy proxies
 		 * @param UnitOfWork $unitOfWork Identity map the loaded relations are registered in
 		 * @param EntityStore $entityStore Entity metadata
 		 * @param EntityFinder $entityFinder Loads lazy relations on first access
 		 * @param AstRetrieve $retrieve
 		 */
-		public function __construct(UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve) {
+		public function __construct(EntityManager $entityManager, UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve) {
+			$this->entityManager = $entityManager;
 			$this->retrieve = $retrieve;
 			$this->entityFinder = $entityFinder;
 			$this->unitOfWork = $unitOfWork;
@@ -350,7 +356,7 @@
 			};
 
 			// Instantiate the proxy with the explicit initializer
-			$proxy = new $proxyClassName($initializer);
+			$proxy = new $proxyClassName($this->entityManager, $initializer);
 
 			// Seed every identifier component on the proxy — ProxyCodeGenerator ensures every
 			// identifier getter can be read without triggering initialization.
@@ -393,6 +399,7 @@
 			$unitOfWork = $this->unitOfWork;
 
 			return new $proxyClassName(
+				$this->entityManager,
 				function (ProxyInterface $proxy) use (
 					$entityFinder,
 					$unitOfWork,
@@ -504,6 +511,7 @@
 			$unitOfWork = $this->unitOfWork;
 
 			$proxy = new $proxyClassName(
+				$this->entityManager,
 				function (ProxyInterface $proxy) use ($entityFinder, $unitOfWork, $propertyHandler, $entity, $property, $targetEntity, $criteria): void {
 					// doInitialize() invokes this on every accessor call, so bail out once the
 					// proxy has already been resolved to avoid re-running the findOneBy query.

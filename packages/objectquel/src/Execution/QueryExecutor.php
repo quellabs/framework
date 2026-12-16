@@ -20,6 +20,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstStatement;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\Configuration;
+	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\UnitOfWork;
@@ -76,6 +77,10 @@
 		private EntityStore $entityStore;
 		private UnitOfWork $unitOfWork;
 		private Configuration $configuration;
+
+		/** @var EntityManager Passed only to the constructors of lazy proxies, which store it */
+		private EntityManager $entityManager;
+
 		private PlatformCapabilitiesInterface $capabilities;
 		private DatabaseAdapter $connection;
 		private EntityFinder $entityFinder;
@@ -110,6 +115,7 @@
 		 * @param EntityStore $entityStore
 		 * @param UnitOfWork $unitOfWork Identity map that retrieved entities are registered in
 		 * @param Configuration $configuration
+		 * @param EntityManager $entityManager Passed only to the constructors of lazy proxies
 		 * @param RetrieveExecutor|null $databaseExecutor
 		 * @param EntityFinder|null $entityFinder Finder for lazy relations; null builds one on this executor
 		 */
@@ -118,6 +124,7 @@
 			EntityStore $entityStore,
 			UnitOfWork $unitOfWork,
 			Configuration $configuration,
+			EntityManager $entityManager,
 			?RetrieveExecutor $databaseExecutor = null,
 			?EntityFinder $entityFinder = null
 		) {
@@ -125,6 +132,7 @@
 			$this->entityStore = $entityStore;
 			$this->unitOfWork = $unitOfWork;
 			$this->configuration = $configuration;
+			$this->entityManager = $entityManager;
 			$this->capabilities = $unitOfWork->getPlatformCapabilities();
 
 			// Hydrated entities load their lazy relations through the finder
@@ -321,7 +329,7 @@
 				$result = $this->planExecutor->execute($executionPlan);
 				
 				// Hydrate and return the query result.
-				return QuelResult::fromRetrieve($this->unitOfWork, $this->entityStore, $this->entityFinder, $ast, $result);
+				return QuelResult::fromRetrieve($this->entityManager, $this->unitOfWork, $this->entityStore, $this->entityFinder, $ast, $result);
 			} catch (ParserException|LexerException $e) {
 				throw new QuelException("Syntax error: " . $e->getMessage(), 'syntax_error', 0, $e);
 			} catch (SemanticException $e) {
@@ -448,7 +456,7 @@
 			// generated SQL without touching the database. The dry-run is cheap
 			// since it skips all I/O.
 			$dryRun = new DryRunRetrieveExecutor($this->connection, $this->entityStore, $this->configuration, $this->capabilities);
-			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $dryRun, $this->entityFinder);
+			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $this->entityManager, $dryRun, $this->entityFinder);
 			$dryRunExecutor->executeQuery($query, $parameters);
 			
 			return new QueryPlan($log->getNotes(), $dryRun->getCapturedSql());
