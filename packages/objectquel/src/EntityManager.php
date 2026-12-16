@@ -28,7 +28,6 @@
 	use Quellabs\ObjectQuel\Execution\ResultProcessor;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelResult;
-	use Quellabs\ObjectQuel\Finder\QueryBuilder;
 	use Quellabs\ObjectQuel\Execution\QueryExecutor;
 	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Finder\EntityFinder;
@@ -54,7 +53,6 @@
 		protected DatabaseAdapter $connection;
 		protected UnitOfWork $unitOfWork;
 		protected EntityStore $entityStore;
-		protected QueryBuilder $queryBuilder;
 		protected PropertyHandler $propertyHandler;
 		protected QueryExecutor $queryExecutor;
 		protected LoggingQueryExecutor $loggingQueryExecutor;
@@ -74,7 +72,6 @@
 			$this->connection = new DatabaseAdapter($connection);
 			$this->entityStore = new EntityStore($configuration);
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
-			$this->queryBuilder = new QueryBuilder($this->entityStore);
 			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration);
 			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
 			$this->entityFinder = $this->queryExecutor->getEntityFinder();
@@ -180,22 +177,7 @@
 		 * @throws QuelException
 		 */
 		public function refresh(object $entity): void {
-			// Mark the entity, so the hydrator overwrites it
-			$entityType = $this->entityStore->normalizeEntityClass($entity);
-			$primaryKeys = $this->unitOfWork->beginRefresh($entity);
-			
-			// Query its row. Like find(), this also matches a soft-deleted one
-			try {
-				$query = $this->queryBuilder->prepareQuery($entityType, $primaryKeys, null, ['ignoreSoftDelete']);
-				$rows = $this->getAll($query, $primaryKeys);
-			} finally {
-				$this->unitOfWork->endRefresh();
-			}
-			
-			// No result means the row was deleted
-			if ($rows === []) {
-				throw new EntityNotFoundException("Cannot refresh {$entityType}: its row no longer exists.");
-			}
+			$this->entityFinder->refresh($entity);
 		}
 		
 		/**

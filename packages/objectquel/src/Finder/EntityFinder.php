@@ -4,11 +4,13 @@
 
 	use Quellabs\ObjectQuel\Configuration;
 	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Exception\EntityNotFoundException;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Execution\QueryExecutor;
 	use Quellabs\ObjectQuel\Execution\ResultProcessor;
+	use Quellabs\ObjectQuel\OrmException;
 	use Quellabs\ObjectQuel\ProxyGenerator\ProxyInterface;
 	use Quellabs\ObjectQuel\UnitOfWork;
 
@@ -70,11 +72,37 @@
 				return $existingEntity;
 			}
 
-			$query = $this->queryBuilder->prepareQuery($entityType, $primaryKeys, null, ['ignoreSoftDelete']);
-
 			/** @var array<int, T> $entities */
-			$entities = $this->fetchMainEntities($query, $primaryKeys);
+			$entities = $this->fetchByPrimaryKey($entityType, $primaryKeys);
 			return $entities[0] ?? null;
+		}
+
+		/**
+		 * Reloads a managed entity from the database, discarding its unflushed changes.
+		 * Its relations are loaded again too: eager ones now, lazy ones on first access.
+		 * @param object $entity
+		 * @return void
+		 * @throws EntityNotFoundException If the entity's row no longer exists
+		 * @throws EntityResolutionException
+		 * @throws OrmException If the entity is not managed, not yet inserted, or scheduled for removal
+		 * @throws QuelException
+		 */
+		public function refresh(object $entity): void {
+			// Mark the entity, so the hydrator overwrites it
+			$entityType = $this->entityStore->normalizeEntityClass($entity);
+			$primaryKeys = $this->unitOfWork->beginRefresh($entity);
+
+			// Query its row. Like find(), this also matches a soft-deleted one
+			try {
+				$entities = $this->fetchByPrimaryKey($entityType, $primaryKeys);
+			} finally {
+				$this->unitOfWork->endRefresh();
+			}
+
+			// No result means the row was deleted
+			if ($entities === []) {
+				throw new EntityNotFoundException("Cannot refresh {$entityType}: its row no longer exists.");
+			}
 		}
 
 		/**
@@ -114,6 +142,20 @@
 		public function findOneBy(string $entityType, array $searchData, ?array $sortBy = null, bool $ignoreSoftDelete = false): ?object {
 			$results = $this->findBy($entityType, $searchData, $sortBy, $ignoreSoftDelete);
 			return $results[0] ?? null;
+		}
+
+		/**
+		 * Queries an entity by its normalized primary key, bypassing the identity map.
+		 * Soft-deleted rows are matched too.
+		 * @param string $entityType Fully qualified entity class name
+		 * @param array<string, mixed> $primaryKeys Normalized primary key values keyed by property name
+		 * @return array<int, mixed>
+		 * @throws QuelException
+		 * @throws EntityResolutionException
+		 */
+		private function fetchByPrimaryKey(string $entityType, array $primaryKeys): array {
+			$query = $this->queryBuilder->prepareQuery($entityType, $primaryKeys, null, ['ignoreSoftDelete']);
+			return $this->fetchMainEntities($query, $primaryKeys);
 		}
 
 		/**
