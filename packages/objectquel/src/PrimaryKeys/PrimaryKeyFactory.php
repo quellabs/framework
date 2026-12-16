@@ -14,18 +14,14 @@
 
 		/**
 		 * Generates a primary key value using the specified generator type.
-		 * $type comes straight from an @Orm\PrimaryKeyStrategy annotation
-		 * value, unvalidated at mapping time — an unresolvable one is a
-		 * configuration error, so it's reported here (the one place that
-		 * actually knows why) rather than by callers inferring failure from
-		 * a null return, which would also be indistinguishable from
-		 * IdentityGenerator's legitimate null.
+		 * $type is the unvalidated primary-key strategy from the entity's annotation, so an
+		 * unknown one throws here instead of returning null, which only 'identity' may return.
 		 * @param DatabaseAdapter $connection The connection the entity is written to
-		 * @param EntityStore $entityStore    Entity metadata
-		 * @param object $entity      The entity object requiring a primary key
-		 * @param string $property     The primary key property being generated — passed through to the generator, which needs it to tell a composite key's components apart
-		 * @param string $type         The type of primary key generator to use (e.g., 'uuid', 'sequence', 'identity')
-		 * @return mixed               The generated primary key value, or null only for the 'identity' strategy
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param object $entity The entity object requiring a primary key
+		 * @param string $property The primary key property being generated; tells a composite key's components apart
+		 * @param string $type The type of primary key generator to use (e.g., 'uuid', 'sequence', 'identity')
+		 * @return mixed The generated primary key value, or null only for the 'identity' strategy
 		 * @throws OrmException If $type has no matching generator class, or that class doesn't implement PrimaryKeyGeneratorInterface
 		 */
 		public function generate(DatabaseAdapter $connection, EntityStore $entityStore, object $entity, string $property, string $type): mixed {
