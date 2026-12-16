@@ -72,12 +72,16 @@
 			$this->connection = new DatabaseAdapter($connection);
 			$this->entityStore = new EntityStore($configuration);
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
+			$this->propertyHandler = new PropertyHandler();
+
+			// Query layer
 			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration);
 			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
 			$this->entityFinder = $this->queryExecutor->getEntityFinder();
+
+			// Writes and cascades
 			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->loggingQueryExecutor);
 			$this->cascadeHandler = new CascadeHandler($this->unitOfWork, $this->entityFinder);
-			$this->propertyHandler = new PropertyHandler();
 		}
 		
 		/**
