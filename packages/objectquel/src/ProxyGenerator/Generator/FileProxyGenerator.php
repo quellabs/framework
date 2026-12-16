@@ -273,6 +273,7 @@
 			}
 
 			$this->stampNeedsRefresh = true;
+
 			return !$this->hasCurrentVersion($proxyFilePath);
 		}
 
