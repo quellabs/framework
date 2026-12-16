@@ -32,9 +32,6 @@
 		/** @var PaginationTransformer Transformer adds pagination (LIMIT, OFFSET) */
 		protected PaginationTransformer $queryTransformer;
 		
-		/** @var list<string> */
-		protected array $lastExecutedSql = [];
-		
 		/**
 		 * Constructor
 		 * @param DatabaseAdapter $connection
@@ -65,9 +62,6 @@
 
 			// Convert the query to SQL
 			$sql = $this->convertToSQL($stage->getQuery(), $initialParams);
-
-			// Store SQL
-			$this->lastExecutedSql[] = $sql;
 
 			// Execute the SQL query, binding only the parameters this stage's SQL uses
 			$rs = $this->connection->execute($sql, $this->parametersReferencedBy($sql, $initialParams));
@@ -109,22 +103,6 @@
 			);
 		}
 
-		/**
-		 * Return the last executed SQL
-		 * @return list<string>
-		 */
-		public function getLastExecutedSql(): array {
-			return $this->lastExecutedSql;
-		}
-
-		/**
-		 * Clear the lastExecutedSql list
-		 * @return void
-		 */
-		public function resetLastExecutedSql(): void {
-			$this->lastExecutedSql = [];
-		}
-		
 		/**
 		 * Convert AstRetrieve node to SQL
 		 * @param AstRetrieve $retrieve The AST to convert

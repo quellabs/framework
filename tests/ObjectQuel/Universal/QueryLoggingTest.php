@@ -82,6 +82,29 @@
 			$this->assertStringContainsString('append to', $log);
 			$this->assertStringContainsString('replace', $log);
 			$this->assertStringContainsString('delete', $log);
+
+			// Each write's entry carries the SQL it ran, not only the QUEL statement
+			$this->assertMatchesRegularExpression('/^INSERT INTO /mi', $log);
+			$this->assertMatchesRegularExpression('/^UPDATE /mi', $log);
+			$this->assertMatchesRegularExpression('/^DELETE FROM /mi', $log);
+			$this->assertStringNotContainsString('Sql_count: 0', $log);
+		}
+
+		/**
+		 * A logged query run inside another SQL recording records its SQL in its own recording only.
+		 * @return void
+		 */
+		public function testNestedLoggedQueryKeepsItsSqlOutOfTheEnclosingRecording(): void {
+			$connection = $this->em->getConnection();
+			$connection->beginSqlRecording();
+
+			try {
+				$this->em->getAll('range of u is App\Entities\UserEntity retrieve (u.username)');
+			} finally {
+				$enclosingSql = $connection->endSqlRecording();
+			}
+
+			$this->assertSame([], $enclosingSql);
 		}
 
 		/**

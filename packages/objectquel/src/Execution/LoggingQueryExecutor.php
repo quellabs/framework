@@ -58,13 +58,22 @@
 		 * @throws QuelException
 		 */
 		public function executeQuery(string $query, array $parameters = []): ?QuelResult {
+			// Queries started while this one runs, such as lazy loads during hydration, record their own SQL
+			$connection = $this->queryExecutor->getConnection();
+			$connection->beginSqlRecording();
 			$start = microtime(true);
-			$result = $this->queryExecutor->executeQuery($query, $parameters);
+
+			try {
+				$result = $this->queryExecutor->executeQuery($query, $parameters);
+			} finally {
+				$executedSql = $connection->endSqlRecording();
+			}
+
 			$duration = microtime(true) - $start;
 
 			$this->slowQueryLogWriter?->write(
 				$query,
-				$this->queryExecutor->getLastExecutedSql(),
+				$executedSql,
 				$duration,
 				$result?->recordCount() ?? 0,
 			);

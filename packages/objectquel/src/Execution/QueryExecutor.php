@@ -226,9 +226,6 @@
 				// Normalize parameters
 				$normalizedParameters = $this->normalizeParams($parameters);
 				
-				// Clear SQL list
-				$this->databaseExecutor->resetLastExecutedSql();
-				
 				// Parse the input query string into an Abstract Syntax Tree (AST)
 				$ast = $this->parseQuery($query);
 
@@ -339,14 +336,6 @@
 			}
 		}
 		
-		/**
-		 * Return the executed SQL
-		 * @return list<string>
-		 */
-		public function getLastExecutedSql(): array {
-			return $this->databaseExecutor->getLastExecutedSql();
-		}
-
 		/**
 		 * Returns planner decisions and generated SQL for a retrieve query
 		 * without executing it. Combines explain() with a SQL dry-run into one
