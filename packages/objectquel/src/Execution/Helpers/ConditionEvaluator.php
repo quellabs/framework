@@ -428,17 +428,17 @@
 		}
 
 		/**
-		 * Evaluates equality of two non-NULL values: wildcard match for a string literal with unescaped * or ?,
+		 * Evaluates equality of two non-NULL values: pattern match for a string literal with unescaped *, ? or [...],
 		 * regexp match for a regexp, otherwise compareValues().
 		 * @param mixed $left The evaluated left-hand side value
 		 * @param mixed $right The evaluated right-hand side value
 		 * @param AstInterface $rightAst The right-hand side AST node
 		 * @return bool
+		 * @throws QuelException When the pattern cannot be evaluated
 		 */
 		private static function evaluateEquals(mixed $left, mixed $right, AstInterface $rightAst): bool {
-			// fnmatch() with FNM_CASEFOLD mirrors SQL LIKE case-insensitive behaviour
-			if ($rightAst instanceof AstString && $rightAst->hasWildcards()) {
-				return fnmatch(WildcardPattern::toFnmatch($rightAst), self::stringify($left), FNM_CASEFOLD);
+			if ($rightAst instanceof AstString && $rightAst->isPattern()) {
+				return self::matchesStringPattern($left, $rightAst);
 			}
 
 			// Regexp: AstRegExp evaluates to a RegExpValue carrier
@@ -447,6 +447,33 @@
 			}
 
 			return self::compareValues($left, $right) === 0;
+		}
+
+		/**
+		 * Matches a value against a string literal pattern; unescaped *, ? and [...] match as a pattern, escaped ones literally.
+		 * @param mixed $left The evaluated left-hand side value
+		 * @param AstString $literal The right-hand side string literal, for which isPattern() is true
+		 * @return bool
+		 * @throws QuelException When the pattern cannot be evaluated
+		 */
+		private static function matchesStringPattern(mixed $left, AstString $literal): bool {
+			// Same translation as the SQL regex form; patterns ignore case in memory whatever the column collation, s lets * span newlines
+			$subject = self::stringify($left);
+
+			if (mb_check_encoding($subject, 'UTF-8') && mb_check_encoding($literal->getValue(), 'UTF-8')) {
+				$regex = '/\A' . WildcardPattern::toRegexBody($literal) . '\z/usi';
+			} else {
+				// The u modifier rejects invalid UTF-8, so match byte by byte
+				$regex = '/\A' . WildcardPattern::toByteRegexBody($literal) . '\z/si';
+			}
+
+			$result = preg_match($regex, $subject);
+
+			if ($result === false) {
+				throw new QuelException('Failed to evaluate string pattern: ' . preg_last_error_msg());
+			}
+
+			return $result === 1;
 		}
 
 		/**
