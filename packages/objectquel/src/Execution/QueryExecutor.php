@@ -110,13 +110,15 @@
 		 * @param UnitOfWork $unitOfWork Identity map that retrieved entities are registered in
 		 * @param Configuration $configuration
 		 * @param RetrieveExecutor|null $databaseExecutor
+		 * @param EntityFinder|null $entityFinder Finder for lazy relations; null builds one on this executor
 		 */
 		public function __construct(
 			DatabaseAdapter $connection,
 			EntityStore $entityStore,
 			UnitOfWork $unitOfWork,
 			Configuration $configuration,
-			?RetrieveExecutor $databaseExecutor = null
+			?RetrieveExecutor $databaseExecutor = null,
+			?EntityFinder $entityFinder = null
 		) {
 			$this->connection = $connection;
 			$this->entityStore = $entityStore;
@@ -125,7 +127,7 @@
 			$this->capabilities = $unitOfWork->getPlatformCapabilities();
 
 			// Hydrated entities load their lazy relations through the finder
-			$this->entityFinder = new EntityFinder($this, $unitOfWork, $entityStore, $configuration);
+			$this->entityFinder = $entityFinder ?? new EntityFinder($this, $unitOfWork, $entityStore, $configuration);
 
 			// Create specialized executors
 			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($connection, $entityStore, $configuration, $this->capabilities);
@@ -456,7 +458,7 @@
 			// generated SQL without touching the database. The dry-run is cheap
 			// since it skips all I/O.
 			$dryRun = new DryRunRetrieveExecutor($this->connection, $this->entityStore, $this->configuration, $this->capabilities);
-			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $dryRun);
+			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $dryRun, $this->entityFinder);
 			$dryRunExecutor->executeQuery($query, $parameters);
 			
 			return new QueryPlan($log->getNotes(), $dryRun->getCapturedSql());

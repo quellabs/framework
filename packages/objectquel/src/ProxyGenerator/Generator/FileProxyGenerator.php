@@ -11,7 +11,10 @@
 	 * with per-entity locking to handle concurrent PHP-FPM workers safely.
 	 */
 	class FileProxyGenerator implements ProxyGeneratorInterface {
-		
+
+		/** @var string File in the proxy directory recording the generator version all its proxies were checked against */
+		private const string VERSION_STAMP_FILE = '.proxy-version';
+
 		/** The entity store, used to check entity registration and normalize names. */
 		private EntityStore $entityStore;
 		
@@ -29,13 +32,19 @@
 		
 		/** Namespace to use for generated proxy classes. */
 		private string $proxyNamespace;
-		
+
+		/** @var bool True when the version stamp shows every proxy was already checked against the current generator version */
+		private bool $versionStampCurrent;
+
 		/**
+		 * Brings every entity's proxy file up to date, then records the generator version checked against.
 		 * @param EntityStore $entityStore
 		 * @param ProxyCodeGenerator $codeGenerator
 		 * @param string[] $servicesPaths
 		 * @param string $proxyPath
 		 * @param string $proxyNamespace
+		 * @throws EntityResolutionException
+		 * @throws \RuntimeException When a proxy of another generator version cannot be regenerated
 		 */
 		public function __construct(
 			EntityStore        $entityStore,
@@ -51,7 +60,12 @@
 			$this->proxyNamespace = $proxyNamespace;
 			
 			$this->createProxyPathIfNotPresent();
+			$this->versionStampCurrent = $this->readVersionStamp() === ProxyCodeGenerator::VERSION;
 			$this->initializeProxies();
+
+			if (!$this->versionStampCurrent) {
+				$this->writeVersionStamp();
+			}
 		}
 		
 		/**
@@ -95,6 +109,7 @@
 		 * whose proxy is missing, older than the source file, or of another generator version.
 		 * @return void
 		 * @throws EntityResolutionException
+		 * @throws \RuntimeException When a proxy of another generator version cannot be regenerated
 		 */
 		private function initializeProxies(): void {
 			foreach ($this->servicesPaths as $servicesPath) {
@@ -131,43 +146,91 @@
 					if (!$this->isOutdated($entityFilePath)) {
 						continue;
 					}
-					
-					// Use a per-entity lock file to serialise proxy generation across
-					// concurrent processes (e.g. multiple PHP-FPM workers on first boot).
-					$lockFile = $this->proxyPath . DIRECTORY_SEPARATOR . $fileName . '.lock';
-					$lockHandle = fopen($lockFile, 'c+');
-					
-					if ($lockHandle === false) {
-						error_log("FileProxyGenerator: Could not create lock file for entity: {$fileName}");
-						continue;
-					}
-					
-					try {
-						if (flock($lockHandle, LOCK_EX)) {
-							// Double-check after acquiring the lock — another process may have
-							// already regenerated the proxy while we were waiting.
-							// @phpstan-ignore if.alwaysTrue
-							if ($this->isOutdated($entityFilePath)) {
-								$proxyFilePath = $this->proxyPath . DIRECTORY_SEPARATOR . $fileName;
-								$proxyContents = $this->codeGenerator->makeProxy($entityName, $this->proxyNamespace);
-								
-								if (file_put_contents($proxyFilePath, $proxyContents) === false) {
-									error_log("FileProxyGenerator: Failed to write proxy file: {$proxyFilePath}");
-								}
-							}
-							
-							flock($lockHandle, LOCK_UN);
-						} else {
-							error_log("FileProxyGenerator: Could not acquire exclusive lock for entity: {$fileName}");
-						}
-					} finally {
-						// Always release the file handle and remove the lock file,
-						// even if an exception is thrown during proxy generation.
-						fclose($lockHandle);
-						@unlink($lockFile);
-					}
+
+					$this->regenerateProxy($entityName, $entityFilePath, $fileName);
+					$this->assertNotOfAnotherVersion($fileName);
 				}
 			}
+		}
+
+		/**
+		 * Writes a fresh proxy file for an entity, under a per-entity lock. A failure to lock or write
+		 * is logged, since a stale proxy of the current version still works.
+		 * @param class-string $entityName Fully-qualified entity class name
+		 * @param string $entityFilePath Full path to the entity source file
+		 * @param string $fileName File name shared by the entity and its proxy
+		 * @return void
+		 */
+		private function regenerateProxy(string $entityName, string $entityFilePath, string $fileName): void {
+			// Use a per-entity lock file to serialise proxy generation across
+			// concurrent processes (e.g. multiple PHP-FPM workers on first boot).
+			$lockFile = $this->proxyPath . DIRECTORY_SEPARATOR . $fileName . '.lock';
+			$lockHandle = fopen($lockFile, 'c+');
+
+			if ($lockHandle === false) {
+				error_log("FileProxyGenerator: Could not create lock file for entity: {$fileName}");
+				return;
+			}
+
+			try {
+				if (flock($lockHandle, LOCK_EX)) {
+					// Double-check after acquiring the lock — another process may have
+					// already regenerated the proxy while we were waiting.
+					if ($this->isOutdated($entityFilePath)) {
+						$this->writeProxy($entityName, $fileName);
+					}
+
+					flock($lockHandle, LOCK_UN);
+				} else {
+					error_log("FileProxyGenerator: Could not acquire exclusive lock for entity: {$fileName}");
+				}
+			} finally {
+				// Always release the file handle and remove the lock file,
+				// even if an exception is thrown during proxy generation.
+				fclose($lockHandle);
+				@unlink($lockFile);
+			}
+		}
+
+		/**
+		 * Writes the proxy source for an entity and drops any compiled copy from OPcache,
+		 * which would otherwise keep serving the old class when timestamp validation is off.
+		 * @param class-string $entityName Fully-qualified entity class name
+		 * @param string $fileName File name shared by the entity and its proxy
+		 * @return void
+		 */
+		private function writeProxy(string $entityName, string $fileName): void {
+			$proxyFilePath = $this->proxyPath . DIRECTORY_SEPARATOR . $fileName;
+			$proxyContents = $this->codeGenerator->makeProxy($entityName, $this->proxyNamespace);
+
+			if (file_put_contents($proxyFilePath, $proxyContents) === false) {
+				error_log("FileProxyGenerator: Failed to write proxy file: {$proxyFilePath}");
+				return;
+			}
+
+			if (function_exists('opcache_invalidate')) {
+				opcache_invalidate($proxyFilePath, true);
+			}
+		}
+
+		/**
+		 * Throws when an entity's proxy file is still of another generator version, as its
+		 * constructor no longer matches and the first lazy load would fail with a TypeError.
+		 * @param string $fileName File name shared by the entity and its proxy
+		 * @return void
+		 * @throws \RuntimeException
+		 */
+		private function assertNotOfAnotherVersion(string $fileName): void {
+			$proxyFilePath = $this->proxyPath . DIRECTORY_SEPARATOR . $fileName;
+
+			if (!file_exists($proxyFilePath) || $this->hasCurrentVersion($proxyFilePath)) {
+				return;
+			}
+
+			throw new \RuntimeException(
+				"Proxy file {$proxyFilePath} was generated by another ObjectQuel version and could not be " .
+				"regenerated. Make {$this->proxyPath} writable, or clear it so the proxies are regenerated."
+			);
 		}
 		
 		/**
@@ -182,6 +245,7 @@
 		/**
 		 * Returns true if the proxy file for the given entity source file is missing, older
 		 * than the source file, or written by a different version of the proxy generator.
+		 * Proxy versions are only read while the directory's version stamp is not current.
 		 * @param string $entityFilePath Full path to the entity source file
 		 * @return bool
 		 */
@@ -192,9 +256,55 @@
 				return true;
 			}
 
+			if ($this->versionStampCurrent) {
+				return false;
+			}
+
+			return !$this->hasCurrentVersion($proxyFilePath);
+		}
+
+		/**
+		 * Returns true if the proxy file was written by the current proxy generator version.
+		 * @param string $proxyFilePath Full path to the proxy file
+		 * @return bool
+		 */
+		private function hasCurrentVersion(string $proxyFilePath): bool {
 			// The version marker sits on the line after the opening tag
 			$header = file_get_contents($proxyFilePath, false, null, 0, 256);
-			return $header === false || ProxyCodeGenerator::readVersion($header) !== ProxyCodeGenerator::VERSION;
+			return $header !== false && ProxyCodeGenerator::readVersion($header) === ProxyCodeGenerator::VERSION;
+		}
+
+		/**
+		 * Reads the generator version recorded in the proxy directory, or null when there is none.
+		 * @return int|null
+		 */
+		private function readVersionStamp(): ?int {
+			$stampFile = $this->proxyPath . DIRECTORY_SEPARATOR . self::VERSION_STAMP_FILE;
+
+			if (!is_file($stampFile)) {
+				return null;
+			}
+
+			$contents = file_get_contents($stampFile);
+
+			if ($contents === false || !ctype_digit(trim($contents))) {
+				return null;
+			}
+
+			return (int)trim($contents);
+		}
+
+		/**
+		 * Records that every proxy in the directory has been checked against the current generator version.
+		 * A failed write only costs a fresh check on the next boot.
+		 * @return void
+		 */
+		private function writeVersionStamp(): void {
+			$stampFile = $this->proxyPath . DIRECTORY_SEPARATOR . self::VERSION_STAMP_FILE;
+
+			if (file_put_contents($stampFile, (string)ProxyCodeGenerator::VERSION) === false) {
+				error_log("FileProxyGenerator: Failed to write proxy version stamp: {$stampFile}");
+			}
 		}
 		
 		/**
