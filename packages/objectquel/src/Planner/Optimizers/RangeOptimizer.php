@@ -5,7 +5,6 @@
 	use Quellabs\ObjectQuel\Annotations\Orm\ManyToOne;
 	use Quellabs\ObjectQuel\Annotations\Orm\OneToOne;
 	use Quellabs\ObjectQuel\Annotations\Orm\RequiredRelation;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\TransformationException;
@@ -44,10 +43,10 @@
 
 		/**
 		 * Initialize optimizer with required dependencies
-		 * @param EntityManager $entityManager Provides access to entity metadata store
+		 * @param EntityStore $entityStore Provides access to entity metadata store
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(EntityStore $entityStore) {
+			$this->entityStore = $entityStore;
 		}
 
 		/**

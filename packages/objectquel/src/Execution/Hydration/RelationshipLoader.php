@@ -2,8 +2,9 @@
 	
 	namespace Quellabs\ObjectQuel\Execution\Hydration;
 	
-	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\UnitOfWork;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Annotations\Orm\OneToOne;
@@ -27,21 +28,28 @@
 		
 		private AstRetrieve $retrieve;
 		private UnitOfWork $unitOfWork;
-		private EntityManager $entityManager;
+		private EntityFinder $entityFinder;
 		private EntityStore $entityStore;
 		private PropertyHandler $propertyHandler;
-		
+
+		/** @var EntityManager Passed only to the constructors of lazy proxies, which store it */
+		private EntityManager $entityManager;
+
 		/**
 		 * RelationshipLoader constructor
-		 * @param EntityManager $entityManager
+		 * @param EntityManager $entityManager Passed only to the constructors of lazy proxies
+		 * @param UnitOfWork $unitOfWork Identity map the loaded relations are registered in
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param EntityFinder $entityFinder Loads lazy relations on first access
 		 * @param AstRetrieve $retrieve
 		 */
-		public function __construct(EntityManager $entityManager, AstRetrieve $retrieve) {
-			$this->retrieve = $retrieve;
+		public function __construct(EntityManager $entityManager, UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve) {
 			$this->entityManager = $entityManager;
-			$this->unitOfWork = $entityManager->getUnitOfWork();
-			$this->entityStore = $entityManager->getEntityStore();
-			$this->propertyHandler = $entityManager->getPropertyHandler();
+			$this->retrieve = $retrieve;
+			$this->entityFinder = $entityFinder;
+			$this->unitOfWork = $unitOfWork;
+			$this->entityStore = $entityStore;
+			$this->propertyHandler = $unitOfWork->getPropertyHandler();
 		}
 		
 		/**
@@ -330,14 +338,14 @@
 			}
 
 			// Build the PK-based initializer: seeds this proxy's PK then lets find() hydrate it
-			$entityManager = $this->entityManager;
+			$entityFinder = $this->entityFinder;
 			$serializer = $this->unitOfWork->getSerializer();
-			$initializer = static function (ProxyInterface $proxy) use ($entityManager, $serializer, $targetEntityName, $foreignKey): void {
+			$initializer = static function (ProxyInterface $proxy) use ($entityFinder, $serializer, $targetEntityName, $foreignKey): void {
 				if ($proxy->isInitialized()) {
 					return;
 				}
 
-				$result = $entityManager->find($targetEntityName, $foreignKey);
+				$result = $entityFinder->find($targetEntityName, $foreignKey);
 
 				// A proxy that is no longer managed (see EntityManager::clear()) is not
 				// loaded in place, so it gets a copy of the found entity's values.
@@ -357,7 +365,7 @@
 			}
 
 			// Put the proxy under ownership
-			$this->entityManager->persist($proxy);
+			$this->unitOfWork->persistNew($proxy);
 
 			// Return the proxy
 			return $proxy;
@@ -386,14 +394,14 @@
 			}
 
 			// Capture references for the initializer closure
-			$entityManager = $this->entityManager;
+			$entityFinder = $this->entityFinder;
 			$propertyHandler = $this->propertyHandler;
 			$unitOfWork = $this->unitOfWork;
 
 			return new $proxyClassName(
 				$this->entityManager,
 				function (ProxyInterface $proxy) use (
-					$entityManager,
+					$entityFinder,
 					$unitOfWork,
 					$propertyHandler,
 					$entity,
@@ -408,7 +416,7 @@
 					}
 
 					// findOneBy returns a fully hydrated entity registered in the UnitOfWork.
-					$result = $entityManager->findOneBy($targetEntityName, $foreignKey);
+					$result = $entityFinder->findOneBy($targetEntityName, $foreignKey);
 
 					// Copy scalar fields to the proxy so generated accessors return resolved data.
 					// Mark initialized first to prevent deserialize() from triggering recursive
@@ -498,13 +506,13 @@
 			}
 
 			// Capture references for the initializer closure
-			$entityManager = $this->entityManager;
+			$entityFinder = $this->entityFinder;
 			$propertyHandler = $this->propertyHandler;
 			$unitOfWork = $this->unitOfWork;
 
 			$proxy = new $proxyClassName(
 				$this->entityManager,
-				function (ProxyInterface $proxy) use ($entityManager, $unitOfWork, $propertyHandler, $entity, $property, $targetEntity, $criteria): void {
+				function (ProxyInterface $proxy) use ($entityFinder, $unitOfWork, $propertyHandler, $entity, $property, $targetEntity, $criteria): void {
 					// doInitialize() invokes this on every accessor call, so bail out once the
 					// proxy has already been resolved to avoid re-running the findOneBy query.
 					if ($proxy->isInitialized()) {
@@ -512,7 +520,7 @@
 					}
 
 					// findOneBy returns a fully hydrated entity registered in the UnitOfWork.
-					$result = $entityManager->findOneBy($targetEntity, $criteria);
+					$result = $entityFinder->findOneBy($targetEntity, $criteria);
 
 					// Copy the resolved entity's scalar columns into the proxy itself. Generated
 					// accessors read the proxy's own fields via parent::, so the access that triggered
@@ -705,7 +713,7 @@
 			}
 
 			// Create an Entity Collection
-			$proxy = EntityCollection::forCriteria($this->entityManager, $targetEntity, $criteria);
+			$proxy = EntityCollection::forCriteria($this->entityFinder, $targetEntity, $criteria);
 
 			// Assign it to entity
 			$this->propertyHandler->set($entity, $property, $proxy);

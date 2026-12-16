@@ -54,7 +54,7 @@
 			$versionValueHandler = $em->getUnitOfWork()->getVersionValueHandler();
 			$replaceCompiler = new QuelToSQLReplace($em->getEntityStore(), $platform, $dialect === 'sqlsrv' ? 'dbo' : null, $versionValueHandler);
 			$upsertCompiler = new QuelToSQLUpsert($em->getEntityStore(), $platform, $dialect === 'sqlsrv' ? 'dbo' : null, $replaceCompiler);
-			$compiler = new QuelToSQLAppend($em, $platform, $dialect === 'sqlsrv' ? 'dbo' : null, $upsertCompiler, $versionValueHandler);
+			$compiler = new QuelToSQLAppend($em->getEntityStore(), $platform, $dialect === 'sqlsrv' ? 'dbo' : null, $upsertCompiler, $versionValueHandler);
 			return $compiler->convertToSQL($ast, $parameters);
 		}
 

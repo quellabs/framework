@@ -3,7 +3,9 @@
 	namespace Quellabs\ObjectQuel\Execution\Executors;
 
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Configuration;
+	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Exception\SemanticException;
@@ -13,6 +15,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRoutineDefinition;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstStatement;
 	use Quellabs\ObjectQuel\ObjectQuel\Routines\RoutineCompiler;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Executes `define function ...`: compiles the routine for the connected engine and
@@ -20,19 +23,35 @@
 	 */
 	class DefineRoutineExecutor implements DdlStatementExecutorInterface {
 
-		private EntityManager $entityManager;
+		private DatabaseAdapter $connection;
+		private EntityStore $entityStore;
+		private UnitOfWork $unitOfWork;
+		private Configuration $configuration;
 		private PlatformCapabilitiesInterface $platform;
 		private ?RoutineCompiler $compiler = null;
 		private DdlRunner $ddlRunner;
 
 		/**
-		 * @param EntityManager $entityManager Entity metadata and connection
+		 * DefineRoutineExecutor constructor
+		 * @param DatabaseAdapter $connection Connected engine the routine is created on
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param UnitOfWork $unitOfWork Used by the routine compiler
+		 * @param Configuration $configuration Used by the routine compiler
 		 * @param PlatformCapabilitiesInterface $platform Connected engine
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform) {
-			$this->entityManager = $entityManager;
+		public function __construct(
+			DatabaseAdapter $connection,
+			EntityStore $entityStore,
+			UnitOfWork $unitOfWork,
+			Configuration $configuration,
+			PlatformCapabilitiesInterface $platform
+		) {
+			$this->connection = $connection;
+			$this->entityStore = $entityStore;
+			$this->unitOfWork = $unitOfWork;
+			$this->configuration = $configuration;
 			$this->platform = $platform;
-			$this->ddlRunner = new DdlRunner($entityManager->getConnection());
+			$this->ddlRunner = new DdlRunner($connection);
 		}
 
 		/**
@@ -40,8 +59,15 @@
 		 * @return RoutineCompiler
 		 */
 		private function compiler(): RoutineCompiler {
-			$connection = $this->entityManager->getConnection();
-			return $this->compiler ??= new RoutineCompiler($this->entityManager, $this->platform, $connection->getRoutineSchema(), new RoutineCallTyper($connection));
+			return $this->compiler ??= new RoutineCompiler(
+				$this->connection,
+				$this->entityStore,
+				$this->unitOfWork,
+				$this->configuration,
+				$this->platform,
+				$this->connection->getRoutineSchema(),
+				new RoutineCallTyper($this->connection)
+			);
 		}
 
 		/**
@@ -54,7 +80,7 @@
 		 */
 		public function execute(AstStatement $statement, ExecutionContext $context): void {
 			assert($statement instanceof AstRoutineDefinition);
-			$connection = $this->entityManager->getConnection();
+			$connection = $this->connection;
 			$statements = $this->compiler()->compileRoutine($statement);
 
 			try {

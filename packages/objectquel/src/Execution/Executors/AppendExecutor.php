@@ -7,7 +7,6 @@
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Execution\ExecutionContext;
@@ -34,6 +33,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLUpsert;
 	use Quellabs\ObjectQuel\Planner\ExecutionPlanBuilder;
 	use Quellabs\ObjectQuel\PrimaryKeys\PrimaryKeyFactory;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Executes an AstAppend statement: for the literal-values form, runs every
@@ -65,7 +65,7 @@
 
 		private DatabaseAdapter $connection;
 		private EntityStore $entityStore;
-		private EntityManager $entityManager;
+		private UnitOfWork $unitOfWork;
 		private PlatformCapabilitiesInterface $platform;
 		private ?QuelToSQLAppend $compiler = null;
 		private JsonAppendExecutor $jsonAppendExecutor;
@@ -74,7 +74,8 @@
 		/**
 		 * AppendExecutor constructor
 		 * @param DatabaseAdapter $connection
-		 * @param EntityManager $entityManager
+		 * @param EntityStore $entityStore
+		 * @param UnitOfWork $unitOfWork Supplies the serializer and version value handler
 		 * @param PlatformCapabilitiesInterface $platform
 		 * @param PlanExecutor $planExecutor Used only when an insert-from-select's
 		 *        source retrieve needs JSON/temp-table materialization — see
@@ -82,13 +83,14 @@
 		 */
 		public function __construct(
 			DatabaseAdapter $connection,
-			EntityManager $entityManager,
+			EntityStore $entityStore,
+			UnitOfWork $unitOfWork,
 			PlatformCapabilitiesInterface $platform,
 			PlanExecutor $planExecutor
 		) {
 			$this->connection = $connection;
-			$this->entityManager = $entityManager;
-			$this->entityStore = $entityManager->getEntityStore();
+			$this->entityStore = $entityStore;
+			$this->unitOfWork = $unitOfWork;
 			$this->platform = $platform;
 			$this->planExecutor = $planExecutor;
 			$this->jsonAppendExecutor = new JsonAppendExecutor();
@@ -111,10 +113,10 @@
 			// AstUpsert — see QuelToSQLAppend's docblock); it just keeps the
 			// on-conflict dialect-branching logic out of QuelToSQLAppend.
 			$routineSchema = $this->connection->getRoutineSchema();
-			$versionValueHandler = $this->entityManager->getUnitOfWork()->getVersionValueHandler();
+			$versionValueHandler = $this->unitOfWork->getVersionValueHandler();
 			$replaceCompiler = new QuelToSQLReplace($this->entityStore, $this->platform, $routineSchema, $versionValueHandler);
 			$upsertCompiler = new QuelToSQLUpsert($this->entityStore, $this->platform, $routineSchema, $replaceCompiler);
-			return $this->compiler = new QuelToSQLAppend($this->entityManager, $this->platform, $routineSchema, $upsertCompiler, $versionValueHandler);
+			return $this->compiler = new QuelToSQLAppend($this->entityStore, $this->platform, $routineSchema, $upsertCompiler, $versionValueHandler);
 		}
 
 		/**
@@ -527,7 +529,7 @@
 		 * @param array<string, mixed> $parameters
 		 */
 		private function normalizeParameterValues(AstAppend $statement, EntityMetadataRecord $metadata, array &$parameters): void {
-			$serializer = $this->entityManager->getUnitOfWork()->getSerializer();
+			$serializer = $this->unitOfWork->getSerializer();
 			$normalizer = new WriteVerbParameterNormalizer($metadata, $serializer, $parameters);
 
 			foreach ($statement->getRowsOrFail() as $row) {
@@ -644,7 +646,7 @@
 
 			foreach ($rows as $index => $row) {
 				foreach ($strategiesToGenerate as $primaryKey => $strategy) {
-					$value = $factory->generate($this->entityManager, $blankEntity, $primaryKey, $strategy);
+					$value = $factory->generate($this->connection, $this->entityStore, $blankEntity, $primaryKey, $strategy);
 
 					if ($index === 0) {
 						$firstRowGeneratedValues[$primaryKey] = $value;

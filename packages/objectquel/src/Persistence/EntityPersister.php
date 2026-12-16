@@ -2,9 +2,10 @@
 
 	namespace Quellabs\ObjectQuel\Persistence;
 
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\OrmException;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Writes single entities to the database, on behalf of UnitOfWork::commit().
@@ -22,12 +23,13 @@
 
 		/**
 		 * EntityPersister constructor
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork Supplies entity state, metadata and the connection
+		 * @param LoggingQueryExecutor $queryExecutor Executes the generated write statements
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->insertPersister = new InsertPersister($entityManager);
-			$this->updatePersister = new UpdatePersister($entityManager);
-			$this->deletePersister = new DeletePersister($entityManager);
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor) {
+			$this->insertPersister = new InsertPersister($unitOfWork, $queryExecutor);
+			$this->updatePersister = new UpdatePersister($unitOfWork, $queryExecutor);
+			$this->deletePersister = new DeletePersister($unitOfWork, $queryExecutor);
 		}
 
 		/**

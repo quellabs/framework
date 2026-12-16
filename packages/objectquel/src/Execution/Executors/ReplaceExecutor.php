@@ -5,13 +5,14 @@
 	use Quellabs\ObjectQuel\Exception\SemanticException;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Execution\ExecutionContext;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstReplace;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstStatement;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelResult;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLReplace;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Executes an AstReplace statement: compiles it via QuelToSQLReplace and
@@ -25,19 +26,22 @@
 	class ReplaceExecutor implements WriteVerbExecutorInterface {
 
 		private DatabaseAdapter $connection;
-		private EntityManager $entityManager;
+		private EntityStore $entityStore;
+		private UnitOfWork $unitOfWork;
 		private PlatformCapabilitiesInterface $platform;
 		private ?QuelToSQLReplace $compiler = null;
 
 		/**
 		 * ReplaceExecutor constructor
 		 * @param DatabaseAdapter $connection
-		 * @param EntityManager $entityManager
+		 * @param EntityStore $entityStore
+		 * @param UnitOfWork $unitOfWork Supplies the version value handler
 		 * @param PlatformCapabilitiesInterface $platform
 		 */
-		public function __construct(DatabaseAdapter $connection, EntityManager $entityManager, PlatformCapabilitiesInterface $platform) {
+		public function __construct(DatabaseAdapter $connection, EntityStore $entityStore, UnitOfWork $unitOfWork, PlatformCapabilitiesInterface $platform) {
 			$this->connection = $connection;
-			$this->entityManager = $entityManager;
+			$this->entityStore = $entityStore;
+			$this->unitOfWork = $unitOfWork;
 			$this->platform = $platform;
 		}
 
@@ -47,10 +51,10 @@
 		 */
 		private function compiler(): QuelToSQLReplace {
 			return $this->compiler ??= new QuelToSQLReplace(
-				$this->entityManager->getEntityStore(),
+				$this->entityStore,
 				$this->platform,
 				$this->connection->getRoutineSchema(),
-				$this->entityManager->getUnitOfWork()->getVersionValueHandler()
+				$this->unitOfWork->getVersionValueHandler()
 			);
 		}
 

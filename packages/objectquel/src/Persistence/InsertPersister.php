@@ -3,8 +3,8 @@
 	namespace Quellabs\ObjectQuel\Persistence;
 
 	use Quellabs\ObjectQuel\Annotations\Orm\PrimaryKeyStrategy;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
@@ -12,6 +12,7 @@
 	use Quellabs\ObjectQuel\OrmException;
 	use Quellabs\ObjectQuel\PrimaryKeys\PrimaryKeyFactory;
 	use Quellabs\ObjectQuel\ReflectionManagement\PropertyHandler;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Specialized persister class responsible for inserting new entities into the database
@@ -19,11 +20,11 @@
 	 */
 	class InsertPersister {
 
-		/**
-		 * Reference to the EntityManager
-		 * @var EntityManager
-		 */
-		private EntityManager $entityManager;
+		/** @var UnitOfWork Supplies the connection for primary-key generation */
+		private UnitOfWork $unitOfWork;
+
+		/** @var LoggingQueryExecutor Executes the generated `append` statement */
+		private LoggingQueryExecutor $queryExecutor;
 
 		/**
 		 * The EntityStore that maintains metadata about entities and their mappings
@@ -56,13 +57,14 @@
 
 		/**
 		 * InsertPersister constructor
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork
+		 * @param LoggingQueryExecutor $queryExecutor
 		 * @param PrimaryKeyFactory|null $factory Factory for creating primary keys
 		 */
-		public function __construct(EntityManager $entityManager, ?PrimaryKeyFactory $factory = null) {
-			$unitOfWork = $entityManager->getUnitOfWork();
-			$this->entityManager = $entityManager;
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor, ?PrimaryKeyFactory $factory = null) {
+			$this->unitOfWork = $unitOfWork;
+			$this->queryExecutor = $queryExecutor;
+			$this->entityStore = $unitOfWork->getEntityStore();
 			$this->propertyHandler = $unitOfWork->getPropertyHandler();
 			$this->valueHandler = $unitOfWork->getVersionValueHandler();
 			$this->primaryKeyFactory = $factory ?? new PrimaryKeyFactory();
@@ -132,7 +134,7 @@
 					}
 
 					// Generate the identity value
-					$value = $this->primaryKeyFactory->generate($this->entityManager, $entity, $primaryKey, $strategy);
+					$value = $this->primaryKeyFactory->generate($this->unitOfWork->getConnection(), $this->entityStore, $entity, $primaryKey, $strategy);
 
 					// Set the value on the entity
 					$this->propertyHandler->set($entity, $primaryKey, $value);
@@ -200,7 +202,7 @@
 		 */
 		private function executeAppend(string $quel, array $parameters): QuelResult {
 			try {
-				$result = $this->entityManager->executeQuery($quel, $parameters);
+				$result = $this->queryExecutor->executeQuery($quel, $parameters);
 			} catch (QuelException $e) {
 				throw new OrmException($e->getMessage(), $e->getCode(), $e);
 			}

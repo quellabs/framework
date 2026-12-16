@@ -122,7 +122,10 @@
 
 		/** @var RoutineDependencyInspector|null Lazily created inspector */
 		private ?RoutineDependencyInspector $routineDependencyInspectorCache = null;
-		
+
+		/** @var list<list<string>> Open SQL recordings, innermost last; executed SQL goes to the innermost only */
+		private array $sqlRecordings = [];
+
 		/**
 		 * Constructs a new database adapter instance
 		 * @param Connection $connection CakePHP database connection to wrap
@@ -634,7 +637,11 @@
 				if ($this->getDatabaseType() === 'sqlite') {
 					$query = $this->castFloatPlaceholdersToReal($query, $parameters);
 				}
-				
+
+				if ($this->sqlRecordings !== []) {
+					$this->sqlRecordings[array_key_last($this->sqlRecordings)][] = $query;
+				}
+
 				return $this->connection->execute($query, $parameters, $this->parameterTypes($parameters));
 			} catch (\Exception $exception) {
 				$previous = $exception->getPrevious();
@@ -646,6 +653,28 @@
 			}
 		}
 		
+		/**
+		 * Starts recording the SQL passed to execute(). Recordings nest: while a nested one
+		 * is open, the enclosing recording receives nothing.
+		 * @return void
+		 */
+		public function beginSqlRecording(): void {
+			$this->sqlRecordings[] = [];
+		}
+
+		/**
+		 * Ends the innermost SQL recording and returns the statements it captured.
+		 * @return list<string>
+		 * @throws \LogicException When no recording is open
+		 */
+		public function endSqlRecording(): array {
+			if ($this->sqlRecordings === []) {
+				throw new \LogicException('endSqlRecording() called without an open SQL recording');
+			}
+
+			return array_pop($this->sqlRecordings);
+		}
+
 		/**
 		 * Retrieves the auto-generated ID from the last INSERT operation
 		 * @return int|string|false The last insert ID, or false if not available

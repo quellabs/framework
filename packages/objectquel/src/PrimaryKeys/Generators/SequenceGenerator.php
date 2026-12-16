@@ -2,7 +2,8 @@
 	
 	namespace Quellabs\ObjectQuel\PrimaryKeys\Generators;
 	
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\PrimaryKeys\PrimaryKeyGeneratorInterface;
@@ -14,18 +15,16 @@
 		
 		/**
 		 * Generate a new primary key for the given entity
-		 * @param EntityManager $em The EntityManager instance
+		 * @param DatabaseAdapter $connection The connection the sequence is read from
+		 * @param EntityStore $entityStore Entity metadata
 		 * @param object $entity The entity object for which to generate a primary key
 		 * @param string $property The primary key property to generate a value for — a composite key's components each get their own MAX(col)+1 read
 		 * @return mixed The generated primary key value
 		 * @throws QuelException|EntityResolutionException
 		 */
-		public function generate(EntityManager $em, object $entity, string $property): mixed {
-			// Get the database connection from the EntityManager
-			$connection = $em->getConnection();
-
+		public function generate(DatabaseAdapter $connection, EntityStore $entityStore, object $entity, string $property): mixed {
 			// Get the table name associated with the entity
-			$metadata = $em->getEntityStore()->getMetadata($entity);
+			$metadata = $entityStore->getMetadata($entity);
 
 			// Get the column mapping for the entity
 			$columnMap = $metadata->columnMap;

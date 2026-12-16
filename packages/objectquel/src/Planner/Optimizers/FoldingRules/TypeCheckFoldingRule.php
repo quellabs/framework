@@ -2,7 +2,6 @@
 	
 	namespace Quellabs\ObjectQuel\Planner\Optimizers\FoldingRules;
 	
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Execution\Helpers\ResolveType;
@@ -47,10 +46,10 @@
 		private const FOLDABLE_TYPES = ['int', 'integer', 'float'];
 		
 		/**
-		 * @param EntityManager $entityManager Provides entity metadata for type inference
+		 * @param EntityStore $entityStore Provides entity metadata for type inference
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(EntityStore $entityStore) {
+			$this->entityStore = $entityStore;
 			$this->typeInference = new ResolveType($this->entityStore);
 		}
 		

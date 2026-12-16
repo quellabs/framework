@@ -4,7 +4,6 @@
 	
 	use Quellabs\ObjectQuel\Capabilities\NullPlatformCapabilities;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -42,18 +41,18 @@
 		private Visitors\SearchStrategyResolver $searchResolver;
 		
 		/**
-		 * Initialize all optimizer components with shared EntityManager dependency.
-		 * @param EntityManager $entityManager Provides metadata about entities/tables for optimization decisions
+		 * Initialize all optimizer components with the shared entity metadata.
+		 * @param EntityStore $entityStore Provides metadata about entities/tables for optimization decisions
 		 * @param PlatformCapabilitiesInterface $platform Database engine capability descriptor
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform = new NullPlatformCapabilities()) {
-			$this->entityStore = $entityManager->getEntityStore();
-			
+		public function __construct(EntityStore $entityStore, PlatformCapabilitiesInterface $platform = new NullPlatformCapabilities()) {
+			$this->entityStore = $entityStore;
+
 			// Initialize optimizers that need entity metadata
 			$this->rangePromotor = new Optimizers\DatabaseRangePromotor();
-			$this->anyOptimizer = new Optimizers\AnyOptimizer($entityManager);
-			$this->rangeOptimizer = new Optimizers\RangeOptimizer($entityManager);
-			$this->joinOptimizer = new Optimizers\JoinOptimizer($entityManager);
+			$this->anyOptimizer = new Optimizers\AnyOptimizer($entityStore);
+			$this->rangeOptimizer = new Optimizers\RangeOptimizer($entityStore);
+			$this->joinOptimizer = new Optimizers\JoinOptimizer($entityStore);
 			$this->aggregateOptimizer = new Optimizers\AggregateOptimizer($this->entityStore, $platform);
 			$this->windowChainRewriter = new Optimizers\WindowChainRewriter($this->entityStore, $platform);
 			$this->whereWindowFilterRewriter = new Optimizers\WhereWindowFilterRewriter($this->entityStore, $platform);
@@ -63,11 +62,11 @@
 			// Initialize stateless optimizers that work on AST structure alone
 			$this->JoinConditionFieldInjector = new Optimizers\JoinConditionFieldInjector();
 			$this->booleanConstantOptimizer = new Optimizers\BooleanConstantOptimizer();
-			$this->searchResolver = new SearchStrategyResolver($entityManager->getEntityStore());
+			$this->searchResolver = new SearchStrategyResolver($entityStore);
 
 			// Constant folder
 			$this->constantFoldingOptimizer = new Optimizers\FoldingRuleOptimizer([
-				new Optimizers\FoldingRules\TypeCheckFoldingRule($entityManager),
+				new Optimizers\FoldingRules\TypeCheckFoldingRule($entityStore),
 			]);
 		}
 		

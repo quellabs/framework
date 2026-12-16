@@ -3,10 +3,10 @@
 	namespace Quellabs\ObjectQuel\Persistence;
 
 	use Quellabs\ObjectQuel\Annotations\Orm\Cascade;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
 	use Quellabs\ObjectQuel\Metadata\RelationColumnMapping;
 	use Quellabs\ObjectQuel\OrmException;
@@ -18,8 +18,8 @@
 	 */
 	class CascadeHandler {
 
-		/** @var EntityManager Finds the dependents */
-		private EntityManager $entityManager;
+		/** @var EntityFinder Finds the dependents */
+		private EntityFinder $entityFinder;
 
 		/** @var UnitOfWork Keeps the removal list */
 		private UnitOfWork $unitOfWork;
@@ -32,13 +32,14 @@
 
 		/**
 		 * CascadeHandler constructor
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork Keeps the removal list and supplies the entity metadata
+		 * @param EntityFinder $entityFinder Finds the dependents
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityManager = $entityManager;
-			$this->unitOfWork = $entityManager->getUnitOfWork();
-			$this->entityStore = $entityManager->getEntityStore();
-			$this->propertyHandler = $this->unitOfWork->getPropertyHandler();
+		public function __construct(UnitOfWork $unitOfWork, EntityFinder $entityFinder) {
+			$this->unitOfWork = $unitOfWork;
+			$this->entityFinder = $entityFinder;
+			$this->entityStore = $unitOfWork->getEntityStore();
+			$this->propertyHandler = $unitOfWork->getPropertyHandler();
 		}
 
 		/**
@@ -217,7 +218,7 @@
 			}
 
 			// ignoreSoftDelete: the rows being looked for are the ones marked deleted.
-			$dependentObjects = $this->entityManager->findBy($dependentEntityClass, $criteria, null, ignoreSoftDelete: true);
+			$dependentObjects = $this->entityFinder->findBy($dependentEntityClass, $criteria, null, ignoreSoftDelete: true);
 
 			$softDeleteProperty = $dependentMetadata->softDeleteProperty ?? throw new \LogicException('cascadeRestoreDependentObjects called on entity without @SoftDelete');
 			$activeValue = $this->softDeleteActiveValue($dependentMetadata);
@@ -372,7 +373,7 @@
 
 			// Query the entity manager to find all dependent objects
 			// that have a foreign key relationship to the parent entity
-			$dependentObjects = $this->entityManager->findBy($dependentEntityClass, $criteria);
+			$dependentObjects = $this->entityFinder->findBy($dependentEntityClass, $criteria);
 
 			// Iterate through each found dependent object and mark it for deletion
 			// This doesn't immediately delete the objects, but schedules them for deletion

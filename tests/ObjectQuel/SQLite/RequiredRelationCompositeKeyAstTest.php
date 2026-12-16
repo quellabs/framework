@@ -51,7 +51,7 @@
 			(new IdentifierTypeResolver($entityStore))->resolve($ast);
 			(new QueryNormalizer($entityStore))->transform($ast);
 			(new SemanticAnalyzer($entityStore, $platform))->validate($ast);
-			(new QueryOptimizer($em, $platform))->transform($ast, $parameters);
+			(new QueryOptimizer($em->getEntityStore(), $platform))->transform($ast, $parameters);
 
 			return $ast;
 		}

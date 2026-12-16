@@ -2,13 +2,14 @@
 
 	namespace Quellabs\ObjectQuel\Persistence;
 
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
 	use Quellabs\ObjectQuel\OrmException;
 	use Quellabs\ObjectQuel\ReflectionManagement\PropertyHandler;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Specialized persister class responsible for handling entity deletion operations
@@ -28,20 +29,18 @@
 		 */
 		private PropertyHandler $propertyHandler;
 
-		/**
-		 * Executes the generated `delete` statement (see persist()).
-		 */
-		private EntityManager $entityManager;
+		/** @var LoggingQueryExecutor Executes the generated `delete` statement */
+		private LoggingQueryExecutor $queryExecutor;
 
 		/**
 		 * DeletePersister constructor
-		 * Initializes all necessary components for entity deletion operations
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork
+		 * @param LoggingQueryExecutor $queryExecutor
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityStore = $entityManager->getEntityStore();
-			$this->propertyHandler = $entityManager->getUnitOfWork()->getPropertyHandler();
-			$this->entityManager = $entityManager;
+		public function __construct(UnitOfWork $unitOfWork, LoggingQueryExecutor $queryExecutor) {
+			$this->entityStore = $unitOfWork->getEntityStore();
+			$this->propertyHandler = $unitOfWork->getPropertyHandler();
+			$this->queryExecutor = $queryExecutor;
 		}
 
 		/**
@@ -99,7 +98,7 @@
 		 */
 		private function executeDelete(string $quel, array $parameters): void {
 			try {
-				$this->entityManager->executeQuery($quel, $parameters);
+				$this->queryExecutor->executeQuery($quel, $parameters);
 			} catch (QuelException $e) {
 				throw new OrmException($e->getMessage(), $e->getCode(), $e);
 			}

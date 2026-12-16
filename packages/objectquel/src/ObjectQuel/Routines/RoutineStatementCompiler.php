@@ -5,7 +5,8 @@
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\ObjectQuel\Helpers\SqlDialect\DDLTypeMapper;
 	use Quellabs\ObjectQuel\DatabaseAdapter\Mapper\TypeMapper;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Configuration;
+	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -34,6 +35,7 @@
 	use Quellabs\ObjectQuel\Planner\ExecutionStage;
 	use Quellabs\ObjectQuel\Planner\QueryOptimizer;
 	use Quellabs\ObjectQuel\ObjectQuel\Visitors\NormalizeDateTime;
+	use Quellabs\ObjectQuel\UnitOfWork;
 
 	/**
 	 * Compiles the statements and expressions embedded in a routine body to SQL
@@ -53,8 +55,10 @@
 	 */
 	class RoutineStatementCompiler {
 
-		private EntityManager $entityManager;
 		private EntityStore $entityStore;
+
+		/** @var Configuration Supplies the default retrieve window size */
+		private Configuration $configuration;
 		private PlatformCapabilitiesInterface $platform;
 
 		/** @var string|null Schema that qualifies routine names, or null for none */
@@ -71,22 +75,32 @@
 
 		/**
 		 * Initializes routine statement compilation for the target platform.
-		 * @param EntityManager $entityManager Entity metadata and the optimizer's dependencies
+		 * @param DatabaseAdapter $connection Connected engine, used by the version value handler
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param UnitOfWork $unitOfWork Used by the version value handler
+		 * @param Configuration $configuration Supplies the default retrieve window size
 		 * @param PlatformCapabilitiesInterface $platform Target engine, which need not be the connected one
 		 * @param string|null $routineSchema Schema that qualifies routine names, or null for none
 		 * @param bool $ignoreSoftDelete True when the routine's own @ignoreSoftDelete directive is set
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform, ?string $routineSchema, bool $ignoreSoftDelete = false) {
-			$this->entityManager = $entityManager;
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(
+			DatabaseAdapter $connection,
+			EntityStore $entityStore,
+			UnitOfWork $unitOfWork,
+			Configuration $configuration,
+			PlatformCapabilitiesInterface $platform,
+			?string $routineSchema,
+			bool $ignoreSoftDelete = false
+		) {
+			$this->entityStore = $entityStore;
+			$this->configuration = $configuration;
 			$this->platform = $platform;
 			$this->routineSchema = $routineSchema;
 			$this->ignoreSoftDelete = $ignoreSoftDelete;
 			$this->rangeReferences = new RoutineRangeReferences($this->entityStore);
 
 			// Built for the target platform; the unit of work's own handler renders for the connected engine
-			$unitOfWork = $entityManager->getUnitOfWork();
-			$versionValueHandler = new VersionValueHandler($entityManager->getConnection(), $this->entityStore, $unitOfWork, $unitOfWork->getPropertyHandler(), $platform);
+			$versionValueHandler = new VersionValueHandler($connection, $this->entityStore, $unitOfWork, $unitOfWork->getPropertyHandler(), $platform);
 
 			// Written values may read routine variables and cursor fields, so the write compilers type them with these
 			$this->fieldTypes = new RoutineFieldTypes($this->entityStore, new DDLTypeMapper($platform));
@@ -94,7 +108,7 @@
 			$this->deleteCompiler = new QuelToSQLDelete($this->entityStore, $platform, $routineSchema, $ignoreSoftDelete);
 			$this->replaceCompiler = new QuelToSQLReplace($this->entityStore, $platform, $routineSchema, $versionValueHandler, $this->fieldTypes);
 			$this->callCompiler = new QuelToSQLCall($this->entityStore, $platform, $routineSchema);
-			$this->appendCompiler = new QuelToSQLAppend($entityManager, $platform, $routineSchema, new QuelToSQLUpsert($this->entityStore, $platform, $routineSchema, $this->replaceCompiler), $versionValueHandler, $this->fieldTypes);
+			$this->appendCompiler = new QuelToSQLAppend($this->entityStore, $platform, $routineSchema, new QuelToSQLUpsert($this->entityStore, $platform, $routineSchema, $this->replaceCompiler), $versionValueHandler, $this->fieldTypes);
 		}
 
 		/**
@@ -124,7 +138,7 @@
 			(new QueryNormalizer($this->entityStore))->transform($query, $this->ignoreSoftDelete);
 			$this->normalizeDateTimes($query);
 			(new SemanticAnalyzer($this->entityStore, $this->platform))->validate($query);
-			(new QueryOptimizer($this->entityManager, $this->platform))->transform($query, $parameters);
+			(new QueryOptimizer($this->entityStore, $this->platform))->transform($query, $parameters);
 
 			$stages = (new ExecutionPlanBuilder())->build($query, $parameters)->getStagesInOrder();
 
@@ -168,7 +182,7 @@
 				return $sql;
 			}
 
-			$size = $prepared->getWindowSize() ?? $this->entityManager->getConfiguration()->getDefaultWindowSize() ?? 1;
+			$size = $prepared->getWindowSize() ?? $this->configuration->getDefaultWindowSize() ?? 1;
 			$window = (int)$window;
 			$size = (int)$size;
 			if ($window < 0 || $size <= 0) {

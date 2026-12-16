@@ -3,7 +3,7 @@
 	namespace Quellabs\ObjectQuel\Tests;
 
 	use PHPUnit\Framework\TestCase;
-	use Quellabs\ObjectQuel\Execution\QueryBuilder;
+	use Quellabs\ObjectQuel\Finder\QueryBuilder;
 	use Quellabs\ObjectQuel\ProxyGenerator\ProxyInterface;
 	use Quellabs\ObjectQuel\Tests\Fixtures\RelationshipEntities\RelCategoryEntity;
 	use Quellabs\ObjectQuel\Tests\Fixtures\RelationshipEntities\RelPostEntity;

@@ -28,37 +28,22 @@
 	use Quellabs\ObjectQuel\Execution\ResultProcessor;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelResult;
-	use Quellabs\ObjectQuel\ProxyGenerator\ProxyInterface;
-	use Quellabs\ObjectQuel\Execution\QueryBuilder;
 	use Quellabs\ObjectQuel\Execution\QueryExecutor;
+	use Quellabs\ObjectQuel\Execution\LoggingQueryExecutor;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
 	use Quellabs\ObjectQuel\Persistence\CascadeHandler;
 	use Quellabs\ObjectQuel\Persistence\EntityPersister;
 	use Quellabs\ObjectQuel\Planner\QueryPlan\QueryPlan;
 	use Quellabs\ObjectQuel\ReflectionManagement\PropertyHandler;
 	use Quellabs\ObjectQuel\Validation\EntityToValidation;
 	use Quellabs\ObjectQuel\Validation\ValidationInterface;
-	use Quellabs\SignalHub\Signal;
 	use Quellabs\SignalHub\SignalHub;
-	use Quellabs\SignalHub\SignalHubLocator;
-	use Quellabs\Support\Tools;
-	use Quellabs\ObjectQuel\Digest\SlowQueryLogWriter;
-	
+
 	/**
 	 * Represents an Entity Manager.
 	 */
 	class EntityManager {
-		
-		/**
-		 * Signals
-		 */
-		protected ?Signal $debugQuerySignal;
-		
-		/**
-		 * Writes slow query log entries when a log path is configured.
-		 * Null when slow query logging is disabled.
-		 */
-		protected ?SlowQueryLogWriter $slowQueryLogWriter;
-		
+
 		/**
 		 * Properties
 		 */
@@ -68,9 +53,10 @@
 		protected DatabaseAdapter $connection;
 		protected UnitOfWork $unitOfWork;
 		protected EntityStore $entityStore;
-		protected QueryBuilder $queryBuilder;
 		protected PropertyHandler $propertyHandler;
 		protected QueryExecutor $queryExecutor;
+		protected LoggingQueryExecutor $loggingQueryExecutor;
+		protected EntityFinder $entityFinder;
 		protected EntityPersister $entityPersister;
 		protected CascadeHandler $cascadeHandler;
 		
@@ -86,26 +72,16 @@
 			$this->connection = new DatabaseAdapter($connection);
 			$this->entityStore = new EntityStore($configuration);
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
-			$this->queryBuilder = new QueryBuilder($this->entityStore);
-			$this->queryExecutor = new QueryExecutor($this);
-			$this->entityPersister = new EntityPersister($this);
-			$this->cascadeHandler = new CascadeHandler($this);
 			$this->propertyHandler = new PropertyHandler();
-			
-			// Instantiate the slow query log writer if a log path is configured
-			$slowQueryLog = $configuration->getSlowQueryLog();
-			$this->slowQueryLogWriter = $slowQueryLog !== null
-				? new SlowQueryLogWriter($slowQueryLog, $configuration->getSlowQueryThreshold())
-				: null;
-			
-			// Shared by all EntityManagers on the global hub, so it is never unregistered
-			$globalHub = SignalHubLocator::getInstance();
-			$this->debugQuerySignal = $globalHub->getSignal('debug.database.query');
-			
-			if ($this->debugQuerySignal === null) {
-				$this->debugQuerySignal = new Signal('debug.database.query');
-				$globalHub->registerSignal($this->debugQuerySignal);
-			}
+
+			// Query layer
+			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration, $this);
+			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
+			$this->entityFinder = $this->queryExecutor->getEntityFinder();
+
+			// Writes and cascades
+			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->loggingQueryExecutor);
+			$this->cascadeHandler = new CascadeHandler($this->unitOfWork, $this->entityFinder);
 		}
 		
 		/**
@@ -205,22 +181,7 @@
 		 * @throws QuelException
 		 */
 		public function refresh(object $entity): void {
-			// Mark the entity, so the hydrator overwrites it
-			$entityType = $this->entityStore->normalizeEntityClass($entity);
-			$primaryKeys = $this->unitOfWork->beginRefresh($entity);
-			
-			// Query its row. Like find(), this also matches a soft-deleted one
-			try {
-				$query = $this->queryBuilder->prepareQuery($entityType, $primaryKeys, null, ['ignoreSoftDelete']);
-				$rows = $this->getAll($query, $primaryKeys);
-			} finally {
-				$this->unitOfWork->endRefresh();
-			}
-			
-			// No result means the row was deleted
-			if ($rows === []) {
-				throw new EntityNotFoundException("Cannot refresh {$entityType}: its row no longer exists.");
-			}
+			$this->entityFinder->refresh($entity);
 		}
 		
 		/**
@@ -236,61 +197,7 @@
 		 * @throws QuelException
 		 */
 		public function executeQuery(string $query, array $parameters = []): ?QuelResult {
-			// Record start time for performance monitoring
-			$start = microtime(true);
-			
-			// Execute the query through the query executor
-			$result = $this->queryExecutor->executeQuery($query, $parameters);
-			
-			// Record end time to calculate execution duration
-			$end = microtime(true);
-			
-			// Write to the slow query log if enabled
-			$this->slowQueryLogWriter?->write(
-				$query,
-				$this->queryExecutor->getLastExecutedSql(),
-				$end - $start,
-				$result?->recordCount() ?? 0,
-			);
-			
-			// In development mode, emit a debug signal with the full query plan
-			// (planner decisions + generated SQL). Skipped entirely in production.
-			if ($this->configuration->getDevelopmentMode()) {
-				// Fetch data
-				$executionTime = round(($end - $start) * 1000, 0, PHP_ROUND_HALF_UP);
-				$memoryUsage = memory_get_usage(true) / 1024;
-				$memoryPeakUsage = memory_get_peak_usage(true) / 1024;
-				
-				// Explain the query. QueryExecutor::explainQuery() only supports
-				// retrieve statements. DDL/write-verb statements have already been
-				// executed above, so explaining them would either require rerunning
-				// the write or fabricating a plan. For those statements, fall back
-				// to an empty plan rather than letting the unsupported-operation
-				// error fail an otherwise successful call.
-				try {
-					$plan = $this->queryExecutor->explainQuery($query, $parameters);
-				} catch (QuelException $e) {
-					if ($e->type !== 'not_plannable') {
-						throw $e;
-					}
-					
-					$plan = new QueryPlan([], []);
-				}
-				
-				// Emit the query plan + additional query info
-				$this->debugQuerySignal?->emit([
-					'driver'            => 'objectquel',
-					'query'             => Tools::dedent($query),
-					'query_plan'        => $plan,
-					'bound_parameters'  => $parameters,
-					'execution_time_ms' => $executionTime,
-					'timestamp'         => date('Y-m-d H:i:s'),
-					'memory_usage_kb'   => $memoryUsage,
-					'peak_memory_kb'    => $memoryPeakUsage,
-				]);
-			}
-			
-			return $result;
+			return $this->loggingQueryExecutor->executeQuery($query, $parameters);
 		}
 		
 		/**
@@ -380,43 +287,7 @@
 		 * @throws QuelException If the underlying query fails.
 		 */
 		public function find(string $entityType, int|string|array $primaryKey): ?object {
-			// Validate and normalize the lookup key into a complete, ordered map —
-			// an unknown/missing/null component, or a scalar against a composite
-			// key, fails here rather than silently querying with a partial key.
-			$primaryKeys = $this->entityStore->getMetadata($entityType)->normalizeIdentifier($primaryKey);
-
-			// Return early if the entity is already tracked and fully initialized
-			$existingEntity = $this->unitOfWork->findEntity($entityType, $primaryKeys);
-			
-			// If the entity exists and is initialized, return it
-			if (
-				$existingEntity !== null &&
-				!($existingEntity instanceof ProxyInterface && !$existingEntity->isInitialized())
-			) {
-				/** @var T $existingEntity */
-				return $existingEntity;
-			}
-			
-			// Fall back to a database query. Pass ignoreSoftDelete so that the PK
-			// lookup is never blocked by a soft-delete filter -- the caller explicitly
-			// asked for this entity by identity and must receive it regardless of state.
-			$query = $this->queryBuilder->prepareQuery($entityType, $primaryKeys, null, ['ignoreSoftDelete']);
-			$result = array_column($this->getAll($query, $primaryKeys), 'main');
-			
-			// Remove all duplicate records
-			$result = ResultProcessor::deDuplicateObjects($result);
-			
-			// If the query returns no results, return null
-			if (empty($result)) {
-				return null;
-			}
-			
-			/**
-			 * Get the results from the query and return the main entity
-			 * @var T $entity
-			 */
-			$entity = $result[0];
-			return $entity;
+			return $this->entityFinder->find($entityType, $primaryKey);
 		}
 		
 		/**
@@ -446,7 +317,7 @@
 		
 		/**
 		 * Searches for entities based on the given entity type and primary key.
-		 * @template T
+		 * @template T of object
 		 * @param class-string<T> $entityType The fully qualified class name of the container
 		 * @param array<string, mixed> $searchData Associative array of field names and values to filter by
 		 * @param array<string, string>|null $sortBy Associative array of field names and sort directions
@@ -456,22 +327,7 @@
 		 * @throws EntityResolutionException
 		 */
 		public function findBy(string $entityType, array $searchData, ?array $sortBy = null, bool $ignoreSoftDelete = false): array {
-			// Prepare a query in case the entity is not found
-			$flags = $ignoreSoftDelete ? ['ignoreSoftDelete'] : [];
-			$query = $this->queryBuilder->prepareQuery($entityType, $searchData, $sortBy, $flags);
-			
-			// Null-valued keys become "is_null(main.{key})" in $query, with
-			// no ":{key}" placeholder, so they must be excluded from binding.
-			$boundParameters = array_filter($searchData, static fn(mixed $value): bool => $value !== null);
-			
-			// Execute query and retrieve result
-			$result = $this->getAll($query, $boundParameters);
-			
-			// Extract the main column from the result
-			$filteredResult = array_column($result, "main");
-			
-			// Return deduplicated results
-			return ResultProcessor::deDuplicateObjects($filteredResult);
+			return $this->entityFinder->findBy($entityType, $searchData, $sortBy, $ignoreSoftDelete);
 		}
 		
 		/**
@@ -486,8 +342,7 @@
 		 * @throws EntityResolutionException
 		 */
 		public function findOneBy(string $entityType, array $searchData, ?array $sortBy = null, bool $ignoreSoftDelete = false): ?object {
-			$results = $this->findBy($entityType, $searchData, $sortBy, $ignoreSoftDelete);
-			return $results[0] ?? null;
+			return $this->entityFinder->findOneBy($entityType, $searchData, $sortBy, $ignoreSoftDelete);
 		}
 		
 		/**

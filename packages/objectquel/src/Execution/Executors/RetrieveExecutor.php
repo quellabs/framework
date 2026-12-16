@@ -3,8 +3,9 @@
 	namespace Quellabs\ObjectQuel\Execution\Executors;
 	
 	use Cake\Database\StatementInterface;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Configuration;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Execution\ExecutionContext;
 	use Quellabs\ObjectQuel\Planner\ExecutionStageInterface;
@@ -19,9 +20,9 @@
 	 */
 	class RetrieveExecutor implements StageExecutorInterface {
 		
-		/** @var EntityManager Orchestrator for ObjectQuel queries and ORM */
-		protected EntityManager $entityManager;
-		
+		/** @var EntityStore Entity metadata */
+		protected EntityStore $entityStore;
+
 		/** @var DatabaseAdapter Database connection */
 		protected DatabaseAdapter $connection;
 		
@@ -31,18 +32,18 @@
 		/** @var PaginationTransformer Transformer adds pagination (LIMIT, OFFSET) */
 		protected PaginationTransformer $queryTransformer;
 		
-		/** @var list<string> */
-		protected array $lastExecutedSql = [];
-		
 		/**
 		 * Constructor
-		 * @param EntityManager $entityManager
+		 * @param DatabaseAdapter $connection
+		 * @param EntityStore $entityStore
+		 * @param Configuration $configuration Supplies the pagination defaults
+		 * @param PlatformCapabilitiesInterface $capabilities
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $capabilities) {
-			$this->entityManager = $entityManager;
-			$this->connection = $entityManager->getConnection();
+		public function __construct(DatabaseAdapter $connection, EntityStore $entityStore, Configuration $configuration, PlatformCapabilitiesInterface $capabilities) {
+			$this->entityStore = $entityStore;
+			$this->connection = $connection;
 			$this->capabilities = $capabilities;
-			$this->queryTransformer = new PaginationTransformer($this->entityManager, $this->capabilities);
+			$this->queryTransformer = new PaginationTransformer($connection, $entityStore, $configuration, $capabilities);
 		}
 		
 		/**
@@ -61,9 +62,6 @@
 
 			// Convert the query to SQL
 			$sql = $this->convertToSQL($stage->getQuery(), $initialParams);
-
-			// Store SQL
-			$this->lastExecutedSql[] = $sql;
 
 			// Execute the SQL query, binding only the parameters this stage's SQL uses
 			$rs = $this->connection->execute($sql, $this->parametersReferencedBy($sql, $initialParams));
@@ -106,22 +104,6 @@
 		}
 
 		/**
-		 * Return the last executed SQL
-		 * @return list<string>
-		 */
-		public function getLastExecutedSql(): array {
-			return $this->lastExecutedSql;
-		}
-
-		/**
-		 * Clear the lastExecutedSql list
-		 * @return void
-		 */
-		public function resetLastExecutedSql(): void {
-			$this->lastExecutedSql = [];
-		}
-		
-		/**
 		 * Convert AstRetrieve node to SQL
 		 * @param AstRetrieve $retrieve The AST to convert
 		 * @param array<string, mixed> $parameters Query parameters (passed by reference)
@@ -130,7 +112,7 @@
 		 * @throws QuelException
 		 */
 		protected function convertToSQL(AstRetrieve $retrieve, array &$parameters): string {
-			$quelToSQL = new QuelToSQLRetrieve($this->entityManager->getEntityStore(), $parameters, $this->capabilities, $this->connection->getRoutineSchema());
+			$quelToSQL = new QuelToSQLRetrieve($this->entityStore, $parameters, $this->capabilities, $this->connection->getRoutineSchema());
 			return $quelToSQL->convertToSQL($retrieve);
 		}
 	}

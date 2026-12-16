@@ -42,7 +42,7 @@
 			$versionValueHandler = $em->getUnitOfWork()->getVersionValueHandler();
 			$replaceCompiler = new QuelToSQLReplace($em->getEntityStore(), $platform, null, $versionValueHandler);
 			$upsertCompiler = new QuelToSQLUpsert($em->getEntityStore(), $platform, null, $replaceCompiler);
-			$compiler = new QuelToSQLAppend($em, $platform, null, $upsertCompiler, $versionValueHandler);
+			$compiler = new QuelToSQLAppend($em->getEntityStore(), $platform, null, $upsertCompiler, $versionValueHandler);
 
 			return $compiler->convertToSQL($ast, $parameters)->primarySql;
 		}

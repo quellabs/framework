@@ -19,7 +19,11 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstShowIndex;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstStatement;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
+	use Quellabs\ObjectQuel\Configuration;
 	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Finder\EntityFinder;
+	use Quellabs\ObjectQuel\UnitOfWork;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\HydrationException;
@@ -70,9 +74,16 @@
 	 */
 	class QueryExecutor {
 		
+		private EntityStore $entityStore;
+		private UnitOfWork $unitOfWork;
+		private Configuration $configuration;
+
+		/** @var EntityManager Passed only to the constructors of lazy proxies, which store it */
 		private EntityManager $entityManager;
+
 		private PlatformCapabilitiesInterface $capabilities;
 		private DatabaseAdapter $connection;
+		private EntityFinder $entityFinder;
 		private PlanExecutor $planExecutor;
 		private QueryOptimizer $optimizer;
 		private QueryNormalizer $queryNormalizer;
@@ -100,20 +111,35 @@
 		
 		/**
 		 * Constructor
-		 * @param EntityManager $entityManager
+		 * @param DatabaseAdapter $connection
+		 * @param EntityStore $entityStore
+		 * @param UnitOfWork $unitOfWork Identity map that retrieved entities are registered in
+		 * @param Configuration $configuration
+		 * @param EntityManager $entityManager Passed only to the constructors of lazy proxies
 		 * @param RetrieveExecutor|null $databaseExecutor
+		 * @param EntityFinder|null $entityFinder Finder for lazy relations; null builds one on this executor
 		 */
 		public function __construct(
+			DatabaseAdapter $connection,
+			EntityStore $entityStore,
+			UnitOfWork $unitOfWork,
+			Configuration $configuration,
 			EntityManager $entityManager,
-			?RetrieveExecutor $databaseExecutor = null
+			?RetrieveExecutor $databaseExecutor = null,
+			?EntityFinder $entityFinder = null
 		) {
-			// Init the capabilities class for engine specific optimizations
+			$this->connection = $connection;
+			$this->entityStore = $entityStore;
+			$this->unitOfWork = $unitOfWork;
+			$this->configuration = $configuration;
 			$this->entityManager = $entityManager;
-			$this->connection = $entityManager->getConnection();
-			$this->capabilities = $this->entityManager->getUnitOfWork()->getPlatformCapabilities();
-			
+			$this->capabilities = $unitOfWork->getPlatformCapabilities();
+
+			// Hydrated entities load their lazy relations through the finder
+			$this->entityFinder = $entityFinder ?? new EntityFinder($this, $unitOfWork, $entityStore, $configuration);
+
 			// Create specialized executors
-			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($entityManager, $this->capabilities);
+			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($connection, $entityStore, $configuration, $this->capabilities);
 			$this->jsonExecutor = new JsonRetrieveExecutor();
 
 			// Built before AppendExecutor, which needs it (for insert-from-select
@@ -127,32 +153,48 @@
 			$this->alterTableExecutor = new AlterTableExecutor($this->connection, $this->capabilities);
 			$this->destroyExecutor = new DestroyExecutor($this->connection, $this->capabilities);
 			$this->destroyIndexExecutor = new DestroyIndexExecutor($this->connection, $this->capabilities);
-			$this->defineRoutineExecutor = new DefineRoutineExecutor($entityManager, $this->capabilities);
+			$this->defineRoutineExecutor = new DefineRoutineExecutor($connection, $entityStore, $unitOfWork, $configuration, $this->capabilities);
 			$this->destroyRoutineExecutor = new DestroyRoutineExecutor($this->connection, $this->capabilities);
-			$this->bindEventExecutor = new BindEventExecutor($entityManager, $this->capabilities);
-			$this->destroyTriggerExecutor = new DestroyTriggerExecutor($entityManager, $this->capabilities);
+			$this->bindEventExecutor = new BindEventExecutor($connection, $entityStore, $this->capabilities);
+			$this->destroyTriggerExecutor = new DestroyTriggerExecutor($connection, $entityStore, $this->capabilities);
 			$this->hideIndexExecutor = new HideIndexExecutor($this->connection, $this->capabilities);
 			$this->showIndexExecutor = new ShowIndexExecutor($this->connection, $this->capabilities);
-			$this->appendExecutor = new AppendExecutor($this->connection, $entityManager, $this->capabilities, $this->planExecutor);
-			$this->replaceExecutor = new ReplaceExecutor($this->connection, $entityManager, $this->capabilities);
-			$this->deleteExecutor = new DeleteExecutor($this->connection, $entityManager->getEntityStore(), $this->capabilities);
+			$this->appendExecutor = new AppendExecutor($connection, $entityStore, $unitOfWork, $this->capabilities, $this->planExecutor);
+			$this->replaceExecutor = new ReplaceExecutor($connection, $entityStore, $unitOfWork, $this->capabilities);
+			$this->deleteExecutor = new DeleteExecutor($this->connection, $entityStore, $this->capabilities);
 			$this->routineCallTyper = new RoutineCallTyper($this->connection);
-			$this->callExecutor = new CallExecutor($this->connection, $entityManager->getEntityStore(), $this->capabilities);
+			$this->callExecutor = new CallExecutor($this->connection, $entityStore, $this->capabilities);
 
 			// Init the transformers
-			$this->optimizer = new QueryOptimizer($entityManager, $this->capabilities);
-			$this->queryNormalizer = new QueryNormalizer($entityManager->getEntityStore());
-			$this->semanticAnalyser = new SemanticAnalyzer($entityManager->getEntityStore(), $this->capabilities);
-			$this->identifierTypeResolver = new IdentifierTypeResolver($entityManager->getEntityStore());
+			$this->optimizer = new QueryOptimizer($entityStore, $this->capabilities);
+			$this->queryNormalizer = new QueryNormalizer($entityStore);
+			$this->semanticAnalyser = new SemanticAnalyzer($entityStore, $this->capabilities);
+			$this->identifierTypeResolver = new IdentifierTypeResolver($entityStore);
 			$this->dateTimeParameterCoercer = new DateTimeParameterCoercer();
 		}
-		
+
 		/**
-		 * Returns the entity manager object
-		 * @return EntityManager
+		 * Returns the entity finder, which also loads lazy relations
+		 * @return EntityFinder
 		 */
-		public function getEntityManager(): EntityManager {
-			return $this->entityManager;
+		public function getEntityFinder(): EntityFinder {
+			return $this->entityFinder;
+		}
+
+		/**
+		 * Returns the entity store
+		 * @return EntityStore
+		 */
+		public function getEntityStore(): EntityStore {
+			return $this->entityStore;
+		}
+
+		/**
+		 * Returns the capabilities of the connected database engine
+		 * @return PlatformCapabilitiesInterface
+		 */
+		public function getPlatformCapabilities(): PlatformCapabilitiesInterface {
+			return $this->capabilities;
 		}
 		
 		/**
@@ -180,12 +222,8 @@
 		}
 		
 		/**
-		 * Executes a query and returns the hydrated result. Every ObjectQuel
-		 * statement goes through this single entry point — `retrieve`, DDL
-		 * (`create`/`destroy`/index), and the write verbs (`append`/`replace`/
-		 * `delete`) alike — so slow-query logging and the development-mode
-		 * debug signal in EntityManager::executeQuery() see all of them, not
-		 * just `retrieve`.
+		 * Executes a query and returns the hydrated result. Every ObjectQuel statement goes
+		 * through here; LoggingQueryExecutor wraps it to add the slow-query log and debug signal.
 		 * To inspect planner decisions without executing, use explainQuery() instead.
 		 * @param string $query The ObjectQuel query string
 		 * @param array<int|string, mixed> $parameters Query parameters
@@ -196,9 +234,6 @@
 			try {
 				// Normalize parameters
 				$normalizedParameters = $this->normalizeParams($parameters);
-				
-				// Clear SQL list
-				$this->databaseExecutor->resetLastExecutedSql();
 				
 				// Parse the input query string into an Abstract Syntax Tree (AST)
 				$ast = $this->parseQuery($query);
@@ -294,7 +329,7 @@
 				$result = $this->planExecutor->execute($executionPlan);
 				
 				// Hydrate and return the query result.
-				return QuelResult::fromRetrieve($this->entityManager, $ast, $result);
+				return QuelResult::fromRetrieve($this->entityManager, $this->unitOfWork, $this->entityStore, $this->entityFinder, $ast, $result);
 			} catch (ParserException|LexerException $e) {
 				throw new QuelException("Syntax error: " . $e->getMessage(), 'syntax_error', 0, $e);
 			} catch (SemanticException $e) {
@@ -311,22 +346,8 @@
 		}
 		
 		/**
-		 * Return the executed SQL
-		 * @return list<string>
-		 */
-		public function getLastExecutedSql(): array {
-			return $this->databaseExecutor->getLastExecutedSql();
-		}
-
-		/**
-		 * Returns planner decisions and generated SQL for a retrieve query
-		 * without executing it. Combines explain() with a SQL dry-run into one
-		 * coherent result.
-		 *
-		 * DDL and write-verb statements have no optimizer/planner pipeline to
-		 * report decisions from, and replaying them via the retrieve
-		 * pipeline's dry-run executor would re-run the write for real — so
-		 * they're rejected outright rather than explained.
+		 * Returns planner decisions and generated SQL for a retrieve query without executing it.
+		 * DDL and write verbs are rejected, since replaying them in the dry run would perform the write.
 		 * @param string $query The ObjectQuel query string
 		 * @param array<int|string, mixed> $parameters Query parameters
 		 * @return QueryPlan Planning decisions and generated SQL
@@ -344,7 +365,14 @@
 				throw new QuelException("explain is not supported for DDL or write-verb statements", 'not_plannable');
 			}
 
-			return $this->explainRetrieveQuery($query, $parameters);
+			// The dry run still runs pagination's key query; recording it apart keeps it out of any enclosing recording
+			$this->connection->beginSqlRecording();
+
+			try {
+				return $this->explainRetrieveQuery($query, $parameters);
+			} finally {
+				$this->connection->endSqlRecording();
+			}
 		}
 
 		/**
@@ -355,7 +383,7 @@
 		 */
 		private function parseQuery(string $query): AstStatement {
 			$lexer = new Lexer($query);
-			$parser = new Parser($lexer, $this->entityManager->getEntityStore());
+			$parser = new Parser($lexer, $this->entityStore);
 			return $parser->parse();
 		}
 		
@@ -428,8 +456,8 @@
 			// Run the full pipeline again through a dry-run executor to capture
 			// generated SQL without touching the database. The dry-run is cheap
 			// since it skips all I/O.
-			$dryRun = new DryRunRetrieveExecutor($this->entityManager, $this->capabilities);
-			$dryRunExecutor = new self($this->entityManager, $dryRun);
+			$dryRun = new DryRunRetrieveExecutor($this->connection, $this->entityStore, $this->configuration, $this->capabilities);
+			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $this->entityManager, $dryRun, $this->entityFinder);
 			$dryRunExecutor->executeQuery($query, $parameters);
 			
 			return new QueryPlan($log->getNotes(), $dryRun->getCapturedSql());

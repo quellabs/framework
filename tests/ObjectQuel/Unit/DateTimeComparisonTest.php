@@ -11,7 +11,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRetrieve;
 	use Quellabs\ObjectQuel\ObjectQuel\Lexer;
 	use Quellabs\ObjectQuel\ObjectQuel\Parser;
-	use Quellabs\ObjectQuel\ObjectQuel\Routines\RoutineCompiler;
+	use Quellabs\ObjectQuel\Tests\Support\RoutineCompilerFactory;
 	use Quellabs\ObjectQuel\ObjectQuel\Pipeline\IdentifierTypeResolver;
 	use Quellabs\ObjectQuel\ObjectQuel\Pipeline\QueryNormalizer;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLRetrieve;
@@ -94,7 +94,7 @@
 			(new QueryNormalizer($store))->transform($retrieve);
 			$retrieve->accept(new CoerceDateTimeParameters($parameters));
 			(new SemanticAnalyzer($store, $platform))->validate($retrieve);
-			(new QueryOptimizer($this->em(), $platform))->transform($retrieve, $parameters);
+			(new QueryOptimizer($this->em()->getEntityStore(), $platform))->transform($retrieve, $parameters);
 
 			return (new QuelToSQLRetrieve($store, $parameters, $platform))->convertToSQL($retrieve);
 		}
@@ -159,7 +159,7 @@
 		 * @return void
 		 */
 		public function testRoutineVariablesAndCursorFieldsCompareAsTimestamps(): void {
-			$statements = (new RoutineCompiler($this->em(), new FakePlatformCapabilities('mysql'), null))->compile('
+			$statements = (RoutineCompilerFactory::create($this->em(), new FakePlatformCapabilities('mysql'), null))->compile('
 				range of p is PostEntity
 				range of q is PostEntity
 				define function f (datetime since) void {

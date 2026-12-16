@@ -2,7 +2,8 @@
 	
 	namespace Quellabs\ObjectQuel\PrimaryKeys;
 
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\OrmException;
 
 	/**
@@ -13,20 +14,17 @@
 
 		/**
 		 * Generates a primary key value using the specified generator type.
-		 * $type comes straight from an @Orm\PrimaryKeyStrategy annotation
-		 * value, unvalidated at mapping time — an unresolvable one is a
-		 * configuration error, so it's reported here (the one place that
-		 * actually knows why) rather than by callers inferring failure from
-		 * a null return, which would also be indistinguishable from
-		 * IdentityGenerator's legitimate null.
-		 * @param EntityManager $em    The entity manager instance for database operations
-		 * @param object $entity       The entity object requiring a primary key
-		 * @param string $property     The primary key property being generated — passed through to the generator, which needs it to tell a composite key's components apart
-		 * @param string $type         The type of primary key generator to use (e.g., 'uuid', 'sequence', 'identity')
-		 * @return mixed               The generated primary key value, or null only for the 'identity' strategy
+		 * $type is the unvalidated primary-key strategy from the entity's annotation, so an
+		 * unknown one throws here instead of returning null, which only 'identity' may return.
+		 * @param DatabaseAdapter $connection The connection the entity is written to
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param object $entity The entity object requiring a primary key
+		 * @param string $property The primary key property being generated; tells a composite key's components apart
+		 * @param string $type The type of primary key generator to use (e.g., 'uuid', 'sequence', 'identity')
+		 * @return mixed The generated primary key value, or null only for the 'identity' strategy
 		 * @throws OrmException If $type has no matching generator class, or that class doesn't implement PrimaryKeyGeneratorInterface
 		 */
-		public function generate(EntityManager $em, object $entity, string $property, string $type): mixed {
+		public function generate(DatabaseAdapter $connection, EntityStore $entityStore, object $entity, string $property, string $type): mixed {
 			// Construct the fully qualified class name for the requested generator
 			// by converting the first letter of type to uppercase and appending "Generator"
 			$className = "\\Quellabs\\ObjectQuel\\PrimaryKeys\\Generators\\" . ucfirst($type) . "Generator";
@@ -45,8 +43,7 @@
 			$generator = new $className();
 
 			// Generate the primary key value
-			// Pass the entity manager, entity, and target property to the generator for context-aware key generation
-			$value = $generator->generate($em, $entity, $property);
+			$value = $generator->generate($connection, $entityStore, $entity, $property);
 
 			// Only IdentityGenerator is allowed to return null (the database
 			// assigns identity columns itself) — a null from any other

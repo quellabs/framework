@@ -4,7 +4,7 @@
 
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Execution\ExecutionContext;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstEventBinding;
@@ -19,18 +19,20 @@
 	 */
 	class BindEventExecutor implements DdlStatementExecutorInterface {
 
-		private EntityManager $entityManager;
+		private EntityStore $entityStore;
 		private DatabaseAdapter $connection;
 		private PlatformCapabilitiesInterface $platform;
 		private DdlRunner $ddlRunner;
 
 		/**
-		 * @param EntityManager $entityManager Entity metadata and connection
+		 * BindEventExecutor constructor
+		 * @param DatabaseAdapter $connection Connected engine the binding is created on
+		 * @param EntityStore $entityStore Entity metadata
 		 * @param PlatformCapabilitiesInterface $platform Connected engine
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform) {
-			$this->entityManager = $entityManager;
-			$this->connection = $entityManager->getConnection();
+		public function __construct(DatabaseAdapter $connection, EntityStore $entityStore, PlatformCapabilitiesInterface $platform) {
+			$this->entityStore = $entityStore;
+			$this->connection = $connection;
 			$this->platform = $platform;
 			$this->ddlRunner = new DdlRunner($this->connection);
 		}
@@ -46,9 +48,9 @@
 			assert($statement instanceof AstEventBinding);
 
 			$routineName = $statement->getRoutineName();
-			$table = $this->entityManager->getEntityStore()->getMetadata($statement->getRange()->getEntityName())->tableName;
+			$table = $this->entityStore->getMetadata($statement->getRange()->getEntityName())->tableName;
 
-			$compiler = new EventBindingCompiler($this->entityManager, $this->platform, $this->connection->getRoutineSchema(), $this->connection);
+			$compiler = new EventBindingCompiler($this->entityStore, $this->platform, $this->connection->getRoutineSchema(), $this->connection);
 			$ddl = $compiler->compileBinding($statement);
 
 			$this->ddlRunner->runTransactionally($ddl, $this->platform, "Failed to bind '{$routineName}' to '{$table}'", 'routine_definition_error');

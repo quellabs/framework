@@ -2,7 +2,6 @@
 	
 	namespace Quellabs\ObjectQuel\Planner\Optimizers;
 	
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRange;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRangeDatabase;
@@ -34,10 +33,10 @@
 		
 		/**
 		 * Initialize optimizer with entity metadata access
-		 * @param EntityManager $entityManager Manager providing entity metadata
+		 * @param EntityStore $entityStore Provides entity metadata
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(EntityStore $entityStore) {
+			$this->entityStore = $entityStore;
 		}
 		
 		/**
