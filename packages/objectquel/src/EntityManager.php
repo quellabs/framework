@@ -37,28 +37,13 @@
 	use Quellabs\ObjectQuel\ReflectionManagement\PropertyHandler;
 	use Quellabs\ObjectQuel\Validation\EntityToValidation;
 	use Quellabs\ObjectQuel\Validation\ValidationInterface;
-	use Quellabs\SignalHub\Signal;
 	use Quellabs\SignalHub\SignalHub;
-	use Quellabs\SignalHub\SignalHubLocator;
-	use Quellabs\Support\Tools;
-	use Quellabs\ObjectQuel\Digest\SlowQueryLogWriter;
-	
+
 	/**
 	 * Represents an Entity Manager.
 	 */
 	class EntityManager {
-		
-		/**
-		 * Signals
-		 */
-		protected ?Signal $debugQuerySignal;
-		
-		/**
-		 * Writes slow query log entries when a log path is configured.
-		 * Null when slow query logging is disabled.
-		 */
-		protected ?SlowQueryLogWriter $slowQueryLogWriter;
-		
+
 		/**
 		 * Properties
 		 */
@@ -88,24 +73,9 @@
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
 			$this->queryBuilder = new QueryBuilder($this->entityStore);
 			$this->queryExecutor = new QueryExecutor($this);
-			$this->entityPersister = new EntityPersister($this);
+			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->queryExecutor);
 			$this->cascadeHandler = new CascadeHandler($this);
 			$this->propertyHandler = new PropertyHandler();
-			
-			// Instantiate the slow query log writer if a log path is configured
-			$slowQueryLog = $configuration->getSlowQueryLog();
-			$this->slowQueryLogWriter = $slowQueryLog !== null
-				? new SlowQueryLogWriter($slowQueryLog, $configuration->getSlowQueryThreshold())
-				: null;
-			
-			// Shared by all EntityManagers on the global hub, so it is never unregistered
-			$globalHub = SignalHubLocator::getInstance();
-			$this->debugQuerySignal = $globalHub->getSignal('debug.database.query');
-			
-			if ($this->debugQuerySignal === null) {
-				$this->debugQuerySignal = new Signal('debug.database.query');
-				$globalHub->registerSignal($this->debugQuerySignal);
-			}
 		}
 		
 		/**
@@ -236,61 +206,7 @@
 		 * @throws QuelException
 		 */
 		public function executeQuery(string $query, array $parameters = []): ?QuelResult {
-			// Record start time for performance monitoring
-			$start = microtime(true);
-			
-			// Execute the query through the query executor
-			$result = $this->queryExecutor->executeQuery($query, $parameters);
-			
-			// Record end time to calculate execution duration
-			$end = microtime(true);
-			
-			// Write to the slow query log if enabled
-			$this->slowQueryLogWriter?->write(
-				$query,
-				$this->queryExecutor->getLastExecutedSql(),
-				$end - $start,
-				$result?->recordCount() ?? 0,
-			);
-			
-			// In development mode, emit a debug signal with the full query plan
-			// (planner decisions + generated SQL). Skipped entirely in production.
-			if ($this->configuration->getDevelopmentMode()) {
-				// Fetch data
-				$executionTime = round(($end - $start) * 1000, 0, PHP_ROUND_HALF_UP);
-				$memoryUsage = memory_get_usage(true) / 1024;
-				$memoryPeakUsage = memory_get_peak_usage(true) / 1024;
-				
-				// Explain the query. QueryExecutor::explainQuery() only supports
-				// retrieve statements. DDL/write-verb statements have already been
-				// executed above, so explaining them would either require rerunning
-				// the write or fabricating a plan. For those statements, fall back
-				// to an empty plan rather than letting the unsupported-operation
-				// error fail an otherwise successful call.
-				try {
-					$plan = $this->queryExecutor->explainQuery($query, $parameters);
-				} catch (QuelException $e) {
-					if ($e->type !== 'not_plannable') {
-						throw $e;
-					}
-					
-					$plan = new QueryPlan([], []);
-				}
-				
-				// Emit the query plan + additional query info
-				$this->debugQuerySignal?->emit([
-					'driver'            => 'objectquel',
-					'query'             => Tools::dedent($query),
-					'query_plan'        => $plan,
-					'bound_parameters'  => $parameters,
-					'execution_time_ms' => $executionTime,
-					'timestamp'         => date('Y-m-d H:i:s'),
-					'memory_usage_kb'   => $memoryUsage,
-					'peak_memory_kb'    => $memoryPeakUsage,
-				]);
-			}
-			
-			return $result;
+			return $this->queryExecutor->executeQuery($query, $parameters);
 		}
 		
 		/**

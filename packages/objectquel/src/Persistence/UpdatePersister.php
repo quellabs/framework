@@ -2,8 +2,8 @@
 
 	namespace Quellabs\ObjectQuel\Persistence;
 
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\Execution\QueryExecutor;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Metadata\EntityMetadataRecord;
@@ -35,10 +35,8 @@
 		 */
 		private PropertyHandler $propertyHandler;
 
-		/**
-		 * Executes the generated `replace` statement (see persist()).
-		 */
-		private EntityManager $entityManager;
+		/** @var QueryExecutor Executes the generated `replace` statement */
+		private QueryExecutor $queryExecutor;
 
 		/**
 		 * Handles the post-update version readback (see persist()).
@@ -48,12 +46,13 @@
 
 		/**
 		 * UpdatePersister constructor
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork
+		 * @param QueryExecutor $queryExecutor
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->entityManager = $entityManager;
-			$this->unitOfWork = $entityManager->getUnitOfWork();
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(UnitOfWork $unitOfWork, QueryExecutor $queryExecutor) {
+			$this->unitOfWork = $unitOfWork;
+			$this->queryExecutor = $queryExecutor;
+			$this->entityStore = $unitOfWork->getEntityStore();
 			$this->propertyHandler = $this->unitOfWork->getPropertyHandler();
 			$this->valueHandler = $this->unitOfWork->getVersionValueHandler();
 		}
@@ -187,7 +186,7 @@
 		 */
 		private function executeReplace(string $quel, array $parameters): QuelResult {
 			try {
-				$result = $this->entityManager->executeQuery($quel, $parameters);
+				$result = $this->queryExecutor->executeQuery($quel, $parameters);
 			} catch (QuelException $e) {
 				throw new OrmException($e->getMessage(), $e->getCode(), $e);
 			}

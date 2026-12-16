@@ -60,7 +60,11 @@
 	use Quellabs\ObjectQuel\Execution\Executors\DryRunRetrieveExecutor;
 	use Quellabs\ObjectQuel\Planner\QueryPlan\PlanLog;
 	use Quellabs\ObjectQuel\Planner\QueryPlan\QueryPlan;
-	
+	use Quellabs\ObjectQuel\Digest\SlowQueryLogWriter;
+	use Quellabs\SignalHub\Signal;
+	use Quellabs\SignalHub\SignalHubLocator;
+	use Quellabs\Support\Tools;
+
 	/**
 	 * Orchestrates query execution by delegating to specialized executors.
 	 *
@@ -97,7 +101,13 @@
 		private DeleteExecutor $deleteExecutor;
 		private CallExecutor $callExecutor;
 		private RoutineCallTyper $routineCallTyper;
-		
+
+		/** @var SlowQueryLogWriter|null Writes slow query log entries; null when slow query logging is disabled */
+		private ?SlowQueryLogWriter $slowQueryLogWriter;
+
+		/** @var Signal Debug signal emitted per query in development mode, shared by all EntityManagers */
+		private Signal $debugQuerySignal;
+
 		/**
 		 * Constructor
 		 * @param EntityManager $entityManager
@@ -145,6 +155,36 @@
 			$this->semanticAnalyser = new SemanticAnalyzer($entityManager->getEntityStore(), $this->capabilities);
 			$this->identifierTypeResolver = new IdentifierTypeResolver($entityManager->getEntityStore());
 			$this->dateTimeParameterCoercer = new DateTimeParameterCoercer();
+
+			// Instantiate the slow query log writer if a log path is configured
+			$configuration = $entityManager->getConfiguration();
+			$slowQueryLog = $configuration->getSlowQueryLog();
+
+			if ($slowQueryLog !== null) {
+				$this->slowQueryLogWriter = new SlowQueryLogWriter($slowQueryLog, $configuration->getSlowQueryThreshold());
+			} else {
+				$this->slowQueryLogWriter = null;
+			}
+
+			$this->debugQuerySignal = $this->resolveDebugQuerySignal();
+		}
+
+		/**
+		 * Returns the global 'debug.database.query' signal, registering it on first use.
+		 * It is shared by all EntityManagers, so it is never unregistered.
+		 * @return Signal
+		 */
+		private function resolveDebugQuerySignal(): Signal {
+			$globalHub = SignalHubLocator::getInstance();
+			$signal = $globalHub->getSignal('debug.database.query');
+
+			if ($signal !== null) {
+				return $signal;
+			}
+
+			$signal = new Signal('debug.database.query');
+			$globalHub->registerSignal($signal);
+			return $signal;
 		}
 		
 		/**
@@ -180,12 +220,8 @@
 		}
 		
 		/**
-		 * Executes a query and returns the hydrated result. Every ObjectQuel
-		 * statement goes through this single entry point — `retrieve`, DDL
-		 * (`create`/`destroy`/index), and the write verbs (`append`/`replace`/
-		 * `delete`) alike — so slow-query logging and the development-mode
-		 * debug signal in EntityManager::executeQuery() see all of them, not
-		 * just `retrieve`.
+		 * Executes a query and returns the hydrated result, then writes the slow-query log
+		 * and, in development mode, emits the debug signal. Every statement goes through here.
 		 * To inspect planner decisions without executing, use explainQuery() instead.
 		 * @param string $query The ObjectQuel query string
 		 * @param array<int|string, mixed> $parameters Query parameters
@@ -193,6 +229,64 @@
 		 * @throws QuelException
 		 */
 		public function executeQuery(string $query, array $parameters = []): ?QuelResult {
+			$start = microtime(true);
+			$result = $this->runQuery($query, $parameters);
+			$duration = microtime(true) - $start;
+
+			$this->slowQueryLogWriter?->write(
+				$query,
+				$this->getLastExecutedSql(),
+				$duration,
+				$result?->recordCount() ?? 0,
+			);
+
+			if ($this->entityManager->getConfiguration()->getDevelopmentMode()) {
+				$this->emitDebugSignal($query, $parameters, $duration);
+			}
+
+			return $result;
+		}
+
+		/**
+		 * Emits the debug signal with the query plan and timing of an executed query.
+		 * @param string $query The ObjectQuel query string
+		 * @param array<int|string, mixed> $parameters Query parameters
+		 * @param float $duration Execution time in seconds
+		 * @return void
+		 * @throws QuelException
+		 */
+		private function emitDebugSignal(string $query, array $parameters, float $duration): void {
+			// DDL and write verbs can't be explained without running them again, so they get an empty plan
+			try {
+				$plan = $this->explainQuery($query, $parameters);
+			} catch (QuelException $e) {
+				if ($e->type !== 'not_plannable') {
+					throw $e;
+				}
+
+				$plan = new QueryPlan([], []);
+			}
+
+			$this->debugQuerySignal->emit([
+				'driver'            => 'objectquel',
+				'query'             => Tools::dedent($query),
+				'query_plan'        => $plan,
+				'bound_parameters'  => $parameters,
+				'execution_time_ms' => round($duration * 1000, 0, PHP_ROUND_HALF_UP),
+				'timestamp'         => date('Y-m-d H:i:s'),
+				'memory_usage_kb'   => memory_get_usage(true) / 1024,
+				'peak_memory_kb'    => memory_get_peak_usage(true) / 1024
+			]);
+		}
+
+		/**
+		 * Parses, plans and executes a query, dispatching it to the executor for its statement type.
+		 * @param string $query The ObjectQuel query string
+		 * @param array<int|string, mixed> $parameters Query parameters
+		 * @return QuelResult|null Null for statements with no rows to return (e.g. `create`)
+		 * @throws QuelException
+		 */
+		private function runQuery(string $query, array $parameters): ?QuelResult {
 			try {
 				// Normalize parameters
 				$normalizedParameters = $this->normalizeParams($parameters);
@@ -427,10 +521,11 @@
 			
 			// Run the full pipeline again through a dry-run executor to capture
 			// generated SQL without touching the database. The dry-run is cheap
-			// since it skips all I/O.
+			// since it skips all I/O. runQuery() skips logging and the debug signal,
+			// which would otherwise explain this query again, recursively.
 			$dryRun = new DryRunRetrieveExecutor($this->entityManager, $this->capabilities);
 			$dryRunExecutor = new self($this->entityManager, $dryRun);
-			$dryRunExecutor->executeQuery($query, $parameters);
+			$dryRunExecutor->runQuery($query, $parameters);
 			
 			return new QueryPlan($log->getNotes(), $dryRun->getCapturedSql());
 		}
