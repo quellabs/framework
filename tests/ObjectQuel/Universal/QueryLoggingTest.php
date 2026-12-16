@@ -108,6 +108,26 @@
 		}
 
 		/**
+		 * In development mode, SQL run to explain a nested logged query stays out of the enclosing recording.
+		 * @return void
+		 */
+		public function testNestedQueryExplainKeepsItsSqlOutOfTheEnclosingRecording(): void {
+			$connection = $this->em->getConnection();
+			$connection->beginSqlRecording();
+
+			// A window makes the explain's dry run execute pagination's key query
+			try {
+				$this->captureDebugSignals(function (): void {
+					$this->em->getAll('range of u is App\Entities\UserEntity retrieve (u) sort by u.id window 0, 10');
+				});
+			} finally {
+				$enclosingSql = $connection->endSqlRecording();
+			}
+
+			$this->assertSame([], $enclosingSql);
+		}
+
+		/**
 		 * Creates an EntityManager that logs every query to the given slow-query log.
 		 * The shared configuration is restored afterwards, as the log writer is set up at construction.
 		 * @param string $logPath

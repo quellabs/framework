@@ -94,6 +94,10 @@
 		 * @throws QuelException
 		 */
 		private function emitDebugSignal(string $query, array $parameters, float $duration): void {
+			// The explain still runs pagination's key query; recording it apart keeps it out of any enclosing query's entry
+			$connection = $this->queryExecutor->getConnection();
+			$connection->beginSqlRecording();
+
 			// DDL and write verbs can't be explained without running them again, so they get an empty plan
 			try {
 				$plan = $this->queryExecutor->explainQuery($query, $parameters);
@@ -103,6 +107,8 @@
 				}
 
 				$plan = new QueryPlan([], []);
+			} finally {
+				$connection->endSqlRecording();
 			}
 
 			$this->debugQuerySignal->emit([

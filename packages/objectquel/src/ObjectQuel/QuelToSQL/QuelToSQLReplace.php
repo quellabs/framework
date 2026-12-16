@@ -76,9 +76,7 @@
 			$this->platform = $platform;
 			$this->routineSchema = $routineSchema;
 			$this->versionValueHandler = $versionValueHandler;
-			// Only needs EntityStore (see Serializer's constructor) — built
-			// here rather than threaded in from EntityManager, so
-			// WriteVerbParameterNormalizer denormalizes bound-parameter
+			// Lets WriteVerbParameterNormalizer denormalize bound-parameter
 			// values exactly like InsertPersister/append do.
 			$this->serializer = new SQLSerializer($entityStore);
 		}

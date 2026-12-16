@@ -33,8 +33,11 @@
 		/** Namespace to use for generated proxy classes. */
 		private string $proxyNamespace;
 
-		/** @var bool True when the version stamp shows every proxy was already checked against the current generator version */
-		private bool $versionStampCurrent;
+		/** @var int|null Modification time of a current version stamp, or null when the stamp is missing or of another version */
+		private ?int $versionStampTime;
+
+		/** @var bool True once this boot has checked or rewritten a proxy not covered by the stamp */
+		private bool $stampNeedsRefresh = false;
 
 		/**
 		 * Brings every entity's proxy file up to date, then records the generator version checked against.
@@ -60,10 +63,11 @@
 			$this->proxyNamespace = $proxyNamespace;
 			
 			$this->createProxyPathIfNotPresent();
-			$this->versionStampCurrent = $this->readVersionStamp() === ProxyCodeGenerator::VERSION;
+			$this->versionStampTime = $this->readCurrentVersionStampTime();
 			$this->initializeProxies();
 
-			if (!$this->versionStampCurrent) {
+			// Re-stamp so later boots skip the proxies checked now. A read-only directory is checked on every boot instead
+			if (($this->versionStampTime === null || $this->stampNeedsRefresh) && is_writable($this->proxyPath)) {
 				$this->writeVersionStamp();
 			}
 		}
@@ -208,6 +212,8 @@
 				return;
 			}
 
+			$this->stampNeedsRefresh = true;
+
 			if (function_exists('opcache_invalidate')) {
 				opcache_invalidate($proxyFilePath, true);
 			}
@@ -245,21 +251,28 @@
 		/**
 		 * Returns true if the proxy file for the given entity source file is missing, older
 		 * than the source file, or written by a different version of the proxy generator.
-		 * Proxy versions are only read while the directory's version stamp is not current.
+		 * A proxy that predates a current version stamp was already checked, so only newer ones are read.
 		 * @param string $entityFilePath Full path to the entity source file
 		 * @return bool
 		 */
 		private function isOutdated(string $entityFilePath): bool {
 			$proxyFilePath = $this->proxyPath . DIRECTORY_SEPARATOR . basename($entityFilePath);
 
-			if (!file_exists($proxyFilePath) || filemtime($entityFilePath) > filemtime($proxyFilePath)) {
+			if (!file_exists($proxyFilePath)) {
 				return true;
 			}
 
-			if ($this->versionStampCurrent) {
+			$proxyTime = filemtime($proxyFilePath);
+
+			if (filemtime($entityFilePath) > $proxyTime) {
+				return true;
+			}
+
+			if ($this->versionStampTime !== null && $proxyTime <= $this->versionStampTime) {
 				return false;
 			}
 
+			$this->stampNeedsRefresh = true;
 			return !$this->hasCurrentVersion($proxyFilePath);
 		}
 
@@ -275,10 +288,11 @@
 		}
 
 		/**
-		 * Reads the generator version recorded in the proxy directory, or null when there is none.
+		 * Returns the modification time of the proxy directory's version stamp when it records
+		 * the current generator version, or null otherwise.
 		 * @return int|null
 		 */
-		private function readVersionStamp(): ?int {
+		private function readCurrentVersionStampTime(): ?int {
 			$stampFile = $this->proxyPath . DIRECTORY_SEPARATOR . self::VERSION_STAMP_FILE;
 
 			if (!is_file($stampFile)) {
@@ -286,12 +300,13 @@
 			}
 
 			$contents = file_get_contents($stampFile);
+			$stampTime = filemtime($stampFile);
 
-			if ($contents === false || !ctype_digit(trim($contents))) {
+			if ($contents === false || $stampTime === false || trim($contents) !== (string)ProxyCodeGenerator::VERSION) {
 				return null;
 			}
 
-			return (int)trim($contents);
+			return $stampTime;
 		}
 
 		/**

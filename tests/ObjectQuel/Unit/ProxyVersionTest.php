@@ -137,17 +137,86 @@
 		}
 
 		/**
-		 * With a current stamp, proxies newer than their entity are trusted without reading their version.
+		 * With a current stamp, proxies that predate it are trusted without reading their version.
 		 * @return void
 		 */
-		public function testCurrentStampSkipsVersionCheck(): void {
+		public function testCurrentStampSkipsVersionCheckForOlderProxies(): void {
 			$old = "<?php\n// ObjectQuel proxy version " . (ProxyCodeGenerator::VERSION - 1) . "\n\nnamespace Old;\n";
 			$this->writeProxy($old);
-			file_put_contents($this->proxyDir . DIRECTORY_SEPARATOR . '.proxy-version', (string)ProxyCodeGenerator::VERSION);
+			$this->writeStamp((string)ProxyCodeGenerator::VERSION, time() + 7200);
 
 			$this->createEntityStore($this->proxyDir);
 
 			self::assertSame($old, $this->readProxy());
+		}
+
+		/**
+		 * A proxy written after a current stamp, such as by an older deployment, still has its version checked.
+		 * @return void
+		 */
+		public function testProxyNewerThanStampIsChecked(): void {
+			$this->writeProxy("<?php\n// ObjectQuel proxy version " . (ProxyCodeGenerator::VERSION - 1) . "\n\nnamespace Old;\n");
+			$this->writeStamp((string)ProxyCodeGenerator::VERSION, time() - 7200);
+
+			$this->createEntityStore($this->proxyDir);
+
+			self::assertSame(ProxyCodeGenerator::VERSION, ProxyCodeGenerator::readVersion($this->readProxy()));
+		}
+
+		/**
+		 * After checking a proxy newer than the stamp, the stamp is refreshed to cover it.
+		 * @return void
+		 */
+		public function testStampIsRefreshedAfterCheckingNewerProxy(): void {
+			$this->writeProxy("<?php\n// ObjectQuel proxy version " . ProxyCodeGenerator::VERSION . "\n\nnamespace Current;\n");
+			touch($this->proxyFile, time() - 60);
+			$this->writeStamp((string)ProxyCodeGenerator::VERSION, time() - 7200);
+
+			$this->createEntityStore($this->proxyDir);
+
+			clearstatcache();
+			self::assertGreaterThanOrEqual(filemtime($this->proxyFile), filemtime($this->proxyDir . DIRECTORY_SEPARATOR . '.proxy-version'));
+		}
+
+		/**
+		 * A read-only directory of current proxies boots without trying to write the stamp.
+		 * @return void
+		 */
+		public function testReadOnlyDirectoryIsNotStamped(): void {
+			$this->writeProxy("<?php\n// ObjectQuel proxy version " . ProxyCodeGenerator::VERSION . "\n\nnamespace Current;\n");
+			chmod($this->proxyDir, 0555);
+			clearstatcache();
+
+			if (is_writable($this->proxyDir)) {
+				chmod($this->proxyDir, 0755);
+				self::markTestSkipped('Directory permissions are not enforced on this platform');
+			}
+
+			// Any warning, such as from a failed stamp write, fails the test
+			set_error_handler(static function (int $severity, string $message): bool {
+				throw new \ErrorException($message, 0, $severity);
+			}, E_WARNING);
+
+			try {
+				$this->createEntityStore($this->proxyDir);
+			} finally {
+				restore_error_handler();
+				chmod($this->proxyDir, 0755);
+			}
+
+			self::assertFileDoesNotExist($this->proxyDir . DIRECTORY_SEPARATOR . '.proxy-version');
+		}
+
+		/**
+		 * Writes the directory's version stamp with the given contents and modification time.
+		 * @param string $contents
+		 * @param int $time
+		 * @return void
+		 */
+		private function writeStamp(string $contents, int $time): void {
+			$stampFile = $this->proxyDir . DIRECTORY_SEPARATOR . '.proxy-version';
+			file_put_contents($stampFile, $contents);
+			touch($stampFile, $time);
 		}
 
 		/**

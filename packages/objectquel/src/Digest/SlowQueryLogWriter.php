@@ -18,8 +18,8 @@
 	 *   INSERT INTO _tmp_1 SELECT ...;
 	 *
 	 * A blank line terminates each entry. The writer is stateless beyond the
-	 * file path and threshold. Call write() from EntityManager::executeQuery
-	 * after execution completes.
+	 * file path and threshold. LoggingQueryExecutor::executeQuery() calls
+	 * write() after execution completes.
 	 */
 	class SlowQueryLogWriter {
 		/**
