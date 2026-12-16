@@ -77,7 +77,6 @@
 		private Configuration $configuration;
 		private PlatformCapabilitiesInterface $capabilities;
 		private DatabaseAdapter $connection;
-		private LoggingQueryExecutor $loggingQueryExecutor;
 		private EntityFinder $entityFinder;
 		private PlanExecutor $planExecutor;
 		private QueryOptimizer $optimizer;
@@ -125,9 +124,8 @@
 			$this->configuration = $configuration;
 			$this->capabilities = $unitOfWork->getPlatformCapabilities();
 
-			// Lazy loads started by hydrated entities are logged like any other query
-			$this->loggingQueryExecutor = new LoggingQueryExecutor($this, $configuration);
-			$this->entityFinder = new EntityFinder($this->loggingQueryExecutor, $unitOfWork, $entityStore);
+			// Hydrated entities load their lazy relations through the finder
+			$this->entityFinder = new EntityFinder($this, $unitOfWork, $entityStore, $configuration);
 
 			// Create specialized executors
 			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($connection, $entityStore, $configuration, $this->capabilities);
@@ -162,14 +160,6 @@
 			$this->semanticAnalyser = new SemanticAnalyzer($entityStore, $this->capabilities);
 			$this->identifierTypeResolver = new IdentifierTypeResolver($entityStore);
 			$this->dateTimeParameterCoercer = new DateTimeParameterCoercer();
-		}
-
-		/**
-		 * Returns the executor that logs each query it runs
-		 * @return LoggingQueryExecutor
-		 */
-		public function getLoggingQueryExecutor(): LoggingQueryExecutor {
-			return $this->loggingQueryExecutor;
 		}
 
 		/**

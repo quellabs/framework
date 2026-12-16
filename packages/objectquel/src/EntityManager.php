@@ -76,7 +76,7 @@
 			$this->unitOfWork = new UnitOfWork($this->signalHub, $this->connection, $this->entityStore);
 			$this->queryBuilder = new QueryBuilder($this->entityStore);
 			$this->queryExecutor = new QueryExecutor($this->connection, $this->entityStore, $this->unitOfWork, $configuration);
-			$this->loggingQueryExecutor = $this->queryExecutor->getLoggingQueryExecutor();
+			$this->loggingQueryExecutor = new LoggingQueryExecutor($this->queryExecutor, $configuration);
 			$this->entityFinder = $this->queryExecutor->getEntityFinder();
 			$this->entityPersister = new EntityPersister($this->unitOfWork, $this->loggingQueryExecutor);
 			$this->cascadeHandler = new CascadeHandler($this);

@@ -2,6 +2,7 @@
 
 	namespace Quellabs\ObjectQuel\Execution;
 
+	use Quellabs\ObjectQuel\Configuration;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -14,7 +15,7 @@
 	 */
 	class EntityFinder {
 
-		/** @var LoggingQueryExecutor Executes the lookup queries */
+		/** @var LoggingQueryExecutor Executes the lookup queries, so lazy loads are logged like any other query */
 		private LoggingQueryExecutor $queryExecutor;
 
 		/** @var UnitOfWork Identity map consulted before querying */
@@ -28,12 +29,13 @@
 
 		/**
 		 * EntityFinder constructor
-		 * @param LoggingQueryExecutor $queryExecutor
+		 * @param QueryExecutor $queryExecutor Runs the lookup queries
 		 * @param UnitOfWork $unitOfWork
 		 * @param EntityStore $entityStore
+		 * @param Configuration $configuration Supplies the query logging settings
 		 */
-		public function __construct(LoggingQueryExecutor $queryExecutor, UnitOfWork $unitOfWork, EntityStore $entityStore) {
-			$this->queryExecutor = $queryExecutor;
+		public function __construct(QueryExecutor $queryExecutor, UnitOfWork $unitOfWork, EntityStore $entityStore, Configuration $configuration) {
+			$this->queryExecutor = new LoggingQueryExecutor($queryExecutor, $configuration);
 			$this->unitOfWork = $unitOfWork;
 			$this->entityStore = $entityStore;
 			$this->queryBuilder = new QueryBuilder($entityStore);
