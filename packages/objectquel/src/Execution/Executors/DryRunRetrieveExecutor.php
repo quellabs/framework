@@ -3,7 +3,9 @@
 	namespace Quellabs\ObjectQuel\Execution\Executors;
 	
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Configuration;
+	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Exception\TransformationException;
@@ -26,12 +28,14 @@
 		
 		/**
 		 * DryRunRetrieveExecutor
-		 * @param EntityManager $entityManager
+		 * @param DatabaseAdapter $connection
+		 * @param EntityStore $entityStore
+		 * @param Configuration $configuration
 		 * @param PlatformCapabilitiesInterface $capabilities
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $capabilities) {
-			parent::__construct($entityManager, $capabilities);
-			$this->queryOptimizer = new QueryOptimizer($this->entityManager, $this->capabilities);
+		public function __construct(DatabaseAdapter $connection, EntityStore $entityStore, Configuration $configuration, PlatformCapabilitiesInterface $capabilities) {
+			parent::__construct($connection, $entityStore, $configuration, $capabilities);
+			$this->queryOptimizer = new QueryOptimizer($entityStore, $capabilities);
 		}
 		
 		/**

@@ -3,7 +3,6 @@
 	namespace Quellabs\ObjectQuel\Execution\Hydration;
 	
 	use Quellabs\ObjectQuel\Annotations\Orm\SourceField;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\HydrationException;
@@ -66,13 +65,14 @@
 		
 		/**
 		 * EntityHydrator constructor
-		 * @param EntityManager $entityManager
+		 * @param UnitOfWork $unitOfWork Identity map the hydrated entities are registered in
+		 * @param EntityStore $entityStore Entity metadata
 		 */
-		public function __construct(EntityManager $entityManager) {
-			$this->unitOfWork = $entityManager->getUnitOfWork();
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(UnitOfWork $unitOfWork, EntityStore $entityStore) {
+			$this->unitOfWork = $unitOfWork;
+			$this->entityStore = $entityStore;
 			$this->serializer = new Serializer($this->entityStore);
-			$this->propertyHandler = $entityManager->getPropertyHandler();
+			$this->propertyHandler = $unitOfWork->getPropertyHandler();
 			$this->resolveType = new ResolveType($this->entityStore);
 			$this->dateNormalizer = new DateNormalizer([]);
 			$this->datetimeNormalizer = new DatetimeNormalizer([]);

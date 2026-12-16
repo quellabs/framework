@@ -10,7 +10,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstRoutineCall;
 	use Quellabs\ObjectQuel\ObjectQuel\Lexer;
 	use Quellabs\ObjectQuel\ObjectQuel\Parser;
-	use Quellabs\ObjectQuel\ObjectQuel\Routines\RoutineCompiler;
+	use Quellabs\ObjectQuel\Tests\Support\RoutineCompilerFactory;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLAppend;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLReplace;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLUpsert;
@@ -53,7 +53,7 @@
 
 			$platform = new FakePlatformCapabilities('mysql');
 			$replaceCompiler = $this->replaceCompiler('mysql');
-			$compiler = new QuelToSQLAppend($this->em(), $platform, null, new QuelToSQLUpsert($this->em()->getEntityStore(), $platform, null, $replaceCompiler), $this->em()->getUnitOfWork()->getVersionValueHandler());
+			$compiler = new QuelToSQLAppend($this->em()->getEntityStore(), $platform, null, new QuelToSQLUpsert($this->em()->getEntityStore(), $platform, null, $replaceCompiler), $this->em()->getUnitOfWork()->getVersionValueHandler());
 			$parameters = ['j' => '{}'];
 
 			if ($ast->isInsertFromSelect()) {
@@ -76,7 +76,7 @@
 		 * @return string The statement creating it on MySQL
 		 */
 		private function compileRoutine(string $routine): string {
-			$statements = (new RoutineCompiler($this->em(), new FakePlatformCapabilities('mysql'), null))->compile($routine);
+			$statements = (RoutineCompilerFactory::create($this->em(), new FakePlatformCapabilities('mysql'), null))->compile($routine);
 			return (string)end($statements);
 		}
 

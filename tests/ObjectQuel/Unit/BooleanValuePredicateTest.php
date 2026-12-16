@@ -11,7 +11,7 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Parser;
 	use Quellabs\ObjectQuel\ObjectQuel\Pipeline\IdentifierTypeResolver;
 	use Quellabs\ObjectQuel\ObjectQuel\Pipeline\QueryNormalizer;
-	use Quellabs\ObjectQuel\ObjectQuel\Routines\RoutineCompiler;
+	use Quellabs\ObjectQuel\Tests\Support\RoutineCompilerFactory;
 	use Quellabs\ObjectQuel\ObjectQuel\QuelToSQL\QuelToSQLRetrieve;
 	use Quellabs\ObjectQuel\ObjectQuel\SemanticAnalyzer;
 	use Quellabs\ObjectQuel\ObjectQuel\Visitors\CollectNodes;
@@ -58,7 +58,7 @@
 			(new IdentifierTypeResolver($store))->resolve($retrieve);
 			(new QueryNormalizer($store))->transform($retrieve);
 			(new SemanticAnalyzer($store, $platform))->validate($retrieve);
-			(new QueryOptimizer($em, $platform))->transform($retrieve, $parameters);
+			(new QueryOptimizer($em->getEntityStore(), $platform))->transform($retrieve, $parameters);
 
 			return (new QuelToSQLRetrieve($store, $parameters, $platform, $databaseType === 'sqlsrv' ? 'dbo' : null))->convertToSQL($retrieve);
 		}
@@ -69,7 +69,7 @@
 		 * @return string The CREATE statement
 		 */
 		private function routineSql(string $databaseType, string $source): string {
-			$statements = (new RoutineCompiler($this->em(), new FakePlatformCapabilities($databaseType), $databaseType === 'sqlsrv' ? 'dbo' : null))->compile($source);
+			$statements = (RoutineCompilerFactory::create($this->em(), new FakePlatformCapabilities($databaseType), $databaseType === 'sqlsrv' ? 'dbo' : null))->compile($source);
 			self::assertNotEmpty($statements);
 			return $statements[0];
 		}

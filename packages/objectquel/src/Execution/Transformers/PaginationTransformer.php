@@ -5,7 +5,6 @@
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\Configuration;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -39,15 +38,17 @@
 		private int $parameterSequence = 0;
 
 		/**
-		 * QueryBuilder constructor
-		 * @param EntityManager $entityManager
+		 * PaginationTransformer constructor
+		 * @param DatabaseAdapter $connection Runs the page's primary-key query
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param Configuration $configuration Supplies the default window size
 		 * @param PlatformCapabilitiesInterface $platform
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform) {
-			$this->entityStore = $entityManager->getEntityStore();
-			$this->connection = $entityManager->getConnection();
+		public function __construct(DatabaseAdapter $connection, EntityStore $entityStore, Configuration $configuration, PlatformCapabilitiesInterface $platform) {
+			$this->entityStore = $entityStore;
+			$this->connection = $connection;
 			$this->platform = $platform;
-			$this->configuration = $entityManager->getConfiguration();
+			$this->configuration = $configuration;
 		}
 
 		/**

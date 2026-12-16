@@ -26,7 +26,10 @@
 			"int", "float", "bool", "string", "array", "object", "resource", "null",
 			"callable", "iterable", "mixed", "false", "true", "void", "static", "never",
 		];
-		
+
+		/** @var int Version of the generated code; bump it on an incompatible change so cached proxies are regenerated */
+		public const int VERSION = 2;
+
 		/**
 		 * @param EntityStore $entityStore
 		 */
@@ -34,7 +37,20 @@
 			$this->entityStore = $entityStore;
 			$this->reflectionHandler = $entityStore->getReflectionHandler();
 		}
-		
+
+		/**
+		 * Returns the version written into generated proxy source, or null when it has none.
+		 * @param string $source Proxy source code, or its first lines
+		 * @return int|null
+		 */
+		public static function readVersion(string $source): ?int {
+			if (preg_match('/^\/\/ ObjectQuel proxy version (\d+)\s*$/m', $source, $matches) !== 1) {
+				return null;
+			}
+
+			return (int)$matches[1];
+		}
+
 		/**
 		 * Generates the complete proxy class source for a given entity.
 		 * @param class-string $entity Fully-qualified entity class name
@@ -90,9 +106,11 @@
 			// The backslash before the FQCN must sit outside the interpolation block;
 			// otherwise PHP treats \{ as an escape sequence and emits it literally.
 			$extends = '\\' . $fqcn;
-			
+			$version = self::VERSION;
+
 			return trim(<<<PHP
 <?php
+// ObjectQuel proxy version {$version}
 
 namespace {$namespace};
 
@@ -265,7 +283,7 @@ PHP
 				$parentCtorCall = "";
 			}
 			
-			// Append entity constructor args after $entityManager only when present,
+			// Append entity constructor args after $initializer only when present,
 			// avoiding a trailing comma in the signature when the entity has none.
 			$ctorExtraArgs = $ctorDeclaration !== '' ? ", {$ctorDeclaration}" : '';
 			
@@ -275,12 +293,6 @@ PHP
 			
 			$result = [];
 			$result[] = <<<PHP
-
-    /**
-     * The EntityManager instance used to lazy-load entity data from the database.
-     * @var \Quellabs\ObjectQuel\EntityManager
-     */
-    protected \Quellabs\ObjectQuel\EntityManager \$entityManager;
 
     /**
      * Whether the proxy has been initialized with actual entity data.
@@ -298,11 +310,9 @@ PHP
 
     /**
      * Creates an uninitialised proxy. Entity data is loaded on first access.
-     * @param \Quellabs\ObjectQuel\EntityManager \$entityManager
      * @param \Closure \$initializer Called by doInitialize() to load entity data into this proxy.
      */
-    public function __construct(\Quellabs\ObjectQuel\EntityManager \$entityManager, \Closure \$initializer{$ctorExtraArgs}) {
-        \$this->entityManager = \$entityManager;
+    public function __construct(\Closure \$initializer{$ctorExtraArgs}) {
         \$this->initialized   = false;
         \$this->initializer   = \$initializer;
         {$parentCtorCall}

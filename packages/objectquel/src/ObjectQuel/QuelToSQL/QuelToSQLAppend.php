@@ -10,7 +10,6 @@
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\DatabaseAdapter\Mapper\TypeMapper;
 	use Quellabs\ObjectQuel\ObjectQuel\Helpers\SqlDialect\SqlIdentifierQuoter;
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Exception\SemanticException;
@@ -54,7 +53,6 @@
 	class QuelToSQLAppend {
 
 		private EntityStore $entityStore;
-		private EntityManager $entityManager;
 		private SqlIdentifierQuoter $identifierQuoter;
 		private PlatformCapabilitiesInterface $platform;
 
@@ -66,9 +64,7 @@
 
 		/**
 		 * QuelToSQLAppend constructor
-		 * @param EntityManager $entityManager Needed only for insert-from-select's
-		 *        nested retrieve, prepared through the same pipeline a top-level
-		 *        retrieve uses — QueryOptimizer requires an EntityManager.
+		 * @param EntityStore $entityStore Entity metadata
 		 * @param PlatformCapabilitiesInterface $platform
 		 * @param string|null $routineSchema Schema that qualifies routine names, or null for none
 		 * @param QuelToSQLUpsert $upsertCompiler Handles an AstAppend's on-conflict extension
@@ -77,9 +73,8 @@
 		 *        same logic InsertPersister's INSERT path does — see compileValues().
 		 * @param ResolveType|null $valueTypes Types inserted values; defaults to one that knows entity columns only
 		 */
-		public function __construct(EntityManager $entityManager, PlatformCapabilitiesInterface $platform, ?string $routineSchema, QuelToSQLUpsert $upsertCompiler, VersionValueHandler $versionValueHandler, ?ResolveType $valueTypes = null) {
-			$this->entityManager = $entityManager;
-			$this->entityStore = $entityManager->getEntityStore();
+		public function __construct(EntityStore $entityStore, PlatformCapabilitiesInterface $platform, ?string $routineSchema, QuelToSQLUpsert $upsertCompiler, VersionValueHandler $versionValueHandler, ?ResolveType $valueTypes = null) {
+			$this->entityStore = $entityStore;
 			$this->identifierQuoter = new SqlIdentifierQuoter($platform);
 			$this->platform = $platform;
 			$this->routineSchema = $routineSchema;
@@ -476,7 +471,7 @@
 			$source->accept(new CoerceDateTimeParameters($parameters));
 			$source->getConditions()?->accept(new ValidateNoNestedAny("an append statement's where clause"));
 			(new SemanticAnalyzer($this->entityStore, $this->platform))->validate($source);
-			(new QueryOptimizer($this->entityManager, $this->platform))->transform($source, $parameters);
+			(new QueryOptimizer($this->entityStore, $this->platform))->transform($source, $parameters);
 		}
 
 		/**

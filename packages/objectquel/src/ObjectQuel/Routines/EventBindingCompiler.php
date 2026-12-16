@@ -4,7 +4,7 @@
 
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
 	use Quellabs\ObjectQuel\Exception\SemanticException;
@@ -31,24 +31,24 @@
 		/** Attempts before giving up on finding a free generated alias; collision is astronomically unlikely with one */
 		private const int ALIAS_ATTEMPTS = 5;
 
-		private readonly EntityManager $entityManager;
+		private readonly EntityStore $entityStore;
 		private readonly PlatformCapabilitiesInterface $platform;
 		private readonly ?string $routineSchema;
 		private readonly DatabaseAdapter $connection;
 
 		/**
-		 * @param EntityManager $entityManager Entity metadata
+		 * @param EntityStore $entityStore Entity metadata
 		 * @param PlatformCapabilitiesInterface $platform Target engine
 		 * @param string|null $routineSchema Schema that qualifies the table/trigger/routine, or null for none
 		 * @param DatabaseAdapter $connection Connection the called routine's metadata is read from
 		 */
 		public function __construct(
-			EntityManager $entityManager,
+			EntityStore $entityStore,
 			PlatformCapabilitiesInterface $platform,
 			?string $routineSchema,
 			DatabaseAdapter $connection,
 		) {
-			$this->entityManager = $entityManager;
+			$this->entityStore = $entityStore;
 			$this->platform = $platform;
 			$this->routineSchema = $routineSchema;
 			$this->connection = $connection;
@@ -62,7 +62,7 @@
 		 * @throws SemanticException|EntityResolutionException|QuelException
 		 */
 		public function compile(string $source): array {
-			$entityStore = $this->entityManager->getEntityStore();
+			$entityStore = $this->entityStore;
 			$ast = (new Parser(new Lexer($source), $entityStore))->parse();
 
 			if (!$ast instanceof AstEventBinding) {
@@ -82,7 +82,7 @@
 		 * @throws SemanticException|EntityResolutionException|QuelException
 		 */
 		public function compileBinding(AstEventBinding $binding): array {
-			$entityStore = $this->entityManager->getEntityStore();
+			$entityStore = $this->entityStore;
 			$parameterCount = (new EventBindingValidator($this->connection, $entityStore))->validate($binding);
 
 			$table = $entityStore->getMetadata($binding->getRange()->getEntityName())->tableName;
@@ -100,7 +100,7 @@
 		 * @throws EntityResolutionException|QuelException
 		 */
 		public function compileDestroy(AstDestroyEventBinding $statement): array {
-			$table = $this->entityManager->getEntityStore()->getMetadata($statement->getRange()->getEntityName())->tableName;
+			$table = $this->entityStore->getMetadata($statement->getRange()->getEntityName())->tableName;
 			return $this->lowering()->renderDestroy($table, $statement->getAlias());
 		}
 
@@ -139,7 +139,7 @@
 		 * @throws QuelException
 		 */
 		private function lowering(): EventBindingLowering {
-			$entityStore = $this->entityManager->getEntityStore();
+			$entityStore = $this->entityStore;
 
 			return match ($this->platform->getDatabaseType()) {
 				'pgsql' => new PostgresEventBindingLowering($entityStore, $this->platform, $this->routineSchema),

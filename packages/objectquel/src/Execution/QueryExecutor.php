@@ -19,7 +19,9 @@
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstShowIndex;
 	use Quellabs\ObjectQuel\ObjectQuel\Ast\AstStatement;
 	use Quellabs\ObjectQuel\Capabilities\PlatformCapabilitiesInterface;
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\Configuration;
+	use Quellabs\ObjectQuel\EntityStore;
+	use Quellabs\ObjectQuel\UnitOfWork;
 	use Quellabs\ObjectQuel\DatabaseAdapter\DatabaseAdapter;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\HydrationException;
@@ -70,9 +72,13 @@
 	 */
 	class QueryExecutor {
 		
-		private EntityManager $entityManager;
+		private EntityStore $entityStore;
+		private UnitOfWork $unitOfWork;
+		private Configuration $configuration;
 		private PlatformCapabilitiesInterface $capabilities;
 		private DatabaseAdapter $connection;
+		private LoggingQueryExecutor $loggingQueryExecutor;
+		private EntityFinder $entityFinder;
 		private PlanExecutor $planExecutor;
 		private QueryOptimizer $optimizer;
 		private QueryNormalizer $queryNormalizer;
@@ -100,20 +106,31 @@
 		
 		/**
 		 * Constructor
-		 * @param EntityManager $entityManager
+		 * @param DatabaseAdapter $connection
+		 * @param EntityStore $entityStore
+		 * @param UnitOfWork $unitOfWork Identity map that retrieved entities are registered in
+		 * @param Configuration $configuration
 		 * @param RetrieveExecutor|null $databaseExecutor
 		 */
 		public function __construct(
-			EntityManager $entityManager,
+			DatabaseAdapter $connection,
+			EntityStore $entityStore,
+			UnitOfWork $unitOfWork,
+			Configuration $configuration,
 			?RetrieveExecutor $databaseExecutor = null
 		) {
-			// Init the capabilities class for engine specific optimizations
-			$this->entityManager = $entityManager;
-			$this->connection = $entityManager->getConnection();
-			$this->capabilities = $this->entityManager->getUnitOfWork()->getPlatformCapabilities();
-			
+			$this->connection = $connection;
+			$this->entityStore = $entityStore;
+			$this->unitOfWork = $unitOfWork;
+			$this->configuration = $configuration;
+			$this->capabilities = $unitOfWork->getPlatformCapabilities();
+
+			// Lazy loads started by hydrated entities are logged like any other query
+			$this->loggingQueryExecutor = new LoggingQueryExecutor($this, $configuration);
+			$this->entityFinder = new EntityFinder($this->loggingQueryExecutor, $unitOfWork, $entityStore);
+
 			// Create specialized executors
-			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($entityManager, $this->capabilities);
+			$this->databaseExecutor = $databaseExecutor ?? new RetrieveExecutor($connection, $entityStore, $configuration, $this->capabilities);
 			$this->jsonExecutor = new JsonRetrieveExecutor();
 
 			// Built before AppendExecutor, which needs it (for insert-from-select
@@ -127,32 +144,56 @@
 			$this->alterTableExecutor = new AlterTableExecutor($this->connection, $this->capabilities);
 			$this->destroyExecutor = new DestroyExecutor($this->connection, $this->capabilities);
 			$this->destroyIndexExecutor = new DestroyIndexExecutor($this->connection, $this->capabilities);
-			$this->defineRoutineExecutor = new DefineRoutineExecutor($entityManager, $this->capabilities);
+			$this->defineRoutineExecutor = new DefineRoutineExecutor($connection, $entityStore, $unitOfWork, $configuration, $this->capabilities);
 			$this->destroyRoutineExecutor = new DestroyRoutineExecutor($this->connection, $this->capabilities);
-			$this->bindEventExecutor = new BindEventExecutor($entityManager, $this->capabilities);
-			$this->destroyTriggerExecutor = new DestroyTriggerExecutor($entityManager, $this->capabilities);
+			$this->bindEventExecutor = new BindEventExecutor($connection, $entityStore, $this->capabilities);
+			$this->destroyTriggerExecutor = new DestroyTriggerExecutor($connection, $entityStore, $this->capabilities);
 			$this->hideIndexExecutor = new HideIndexExecutor($this->connection, $this->capabilities);
 			$this->showIndexExecutor = new ShowIndexExecutor($this->connection, $this->capabilities);
-			$this->appendExecutor = new AppendExecutor($this->connection, $entityManager, $this->capabilities, $this->planExecutor);
-			$this->replaceExecutor = new ReplaceExecutor($this->connection, $entityManager, $this->capabilities);
-			$this->deleteExecutor = new DeleteExecutor($this->connection, $entityManager->getEntityStore(), $this->capabilities);
+			$this->appendExecutor = new AppendExecutor($connection, $entityStore, $unitOfWork, $this->capabilities, $this->planExecutor);
+			$this->replaceExecutor = new ReplaceExecutor($connection, $entityStore, $unitOfWork, $this->capabilities);
+			$this->deleteExecutor = new DeleteExecutor($this->connection, $entityStore, $this->capabilities);
 			$this->routineCallTyper = new RoutineCallTyper($this->connection);
-			$this->callExecutor = new CallExecutor($this->connection, $entityManager->getEntityStore(), $this->capabilities);
+			$this->callExecutor = new CallExecutor($this->connection, $entityStore, $this->capabilities);
 
 			// Init the transformers
-			$this->optimizer = new QueryOptimizer($entityManager, $this->capabilities);
-			$this->queryNormalizer = new QueryNormalizer($entityManager->getEntityStore());
-			$this->semanticAnalyser = new SemanticAnalyzer($entityManager->getEntityStore(), $this->capabilities);
-			$this->identifierTypeResolver = new IdentifierTypeResolver($entityManager->getEntityStore());
+			$this->optimizer = new QueryOptimizer($entityStore, $this->capabilities);
+			$this->queryNormalizer = new QueryNormalizer($entityStore);
+			$this->semanticAnalyser = new SemanticAnalyzer($entityStore, $this->capabilities);
+			$this->identifierTypeResolver = new IdentifierTypeResolver($entityStore);
 			$this->dateTimeParameterCoercer = new DateTimeParameterCoercer();
 		}
-		
+
 		/**
-		 * Returns the entity manager object
-		 * @return EntityManager
+		 * Returns the executor that logs each query it runs
+		 * @return LoggingQueryExecutor
 		 */
-		public function getEntityManager(): EntityManager {
-			return $this->entityManager;
+		public function getLoggingQueryExecutor(): LoggingQueryExecutor {
+			return $this->loggingQueryExecutor;
+		}
+
+		/**
+		 * Returns the entity finder, which also loads lazy relations
+		 * @return EntityFinder
+		 */
+		public function getEntityFinder(): EntityFinder {
+			return $this->entityFinder;
+		}
+
+		/**
+		 * Returns the entity store
+		 * @return EntityStore
+		 */
+		public function getEntityStore(): EntityStore {
+			return $this->entityStore;
+		}
+
+		/**
+		 * Returns the capabilities of the connected database engine
+		 * @return PlatformCapabilitiesInterface
+		 */
+		public function getPlatformCapabilities(): PlatformCapabilitiesInterface {
+			return $this->capabilities;
 		}
 		
 		/**
@@ -290,7 +331,7 @@
 				$result = $this->planExecutor->execute($executionPlan);
 				
 				// Hydrate and return the query result.
-				return QuelResult::fromRetrieve($this->entityManager, $ast, $result);
+				return QuelResult::fromRetrieve($this->unitOfWork, $this->entityStore, $this->entityFinder, $ast, $result);
 			} catch (ParserException|LexerException $e) {
 				throw new QuelException("Syntax error: " . $e->getMessage(), 'syntax_error', 0, $e);
 			} catch (SemanticException $e) {
@@ -351,7 +392,7 @@
 		 */
 		private function parseQuery(string $query): AstStatement {
 			$lexer = new Lexer($query);
-			$parser = new Parser($lexer, $this->entityManager->getEntityStore());
+			$parser = new Parser($lexer, $this->entityStore);
 			return $parser->parse();
 		}
 		
@@ -424,8 +465,8 @@
 			// Run the full pipeline again through a dry-run executor to capture
 			// generated SQL without touching the database. The dry-run is cheap
 			// since it skips all I/O.
-			$dryRun = new DryRunRetrieveExecutor($this->entityManager, $this->capabilities);
-			$dryRunExecutor = new self($this->entityManager, $dryRun);
+			$dryRun = new DryRunRetrieveExecutor($this->connection, $this->entityStore, $this->configuration, $this->capabilities);
+			$dryRunExecutor = new self($this->connection, $this->entityStore, $this->unitOfWork, $this->configuration, $dryRun);
 			$dryRunExecutor->executeQuery($query, $parameters);
 			
 			return new QueryPlan($log->getNotes(), $dryRun->getCapturedSql());

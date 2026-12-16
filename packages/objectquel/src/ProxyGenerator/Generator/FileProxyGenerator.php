@@ -92,7 +92,7 @@
 		
 		/**
 		 * Scans all entity paths, generates or refreshes proxy files for any entity
-		 * whose proxy is missing or older than the source file.
+		 * whose proxy is missing, older than the source file, or of another generator version.
 		 * @return void
 		 * @throws EntityResolutionException
 		 */
@@ -180,14 +180,21 @@
 		}
 		
 		/**
-		 * Returns true if the proxy file for the given entity source file is missing
-		 * or older than the source file.
+		 * Returns true if the proxy file for the given entity source file is missing, older
+		 * than the source file, or written by a different version of the proxy generator.
 		 * @param string $entityFilePath Full path to the entity source file
 		 * @return bool
 		 */
 		private function isOutdated(string $entityFilePath): bool {
 			$proxyFilePath = $this->proxyPath . DIRECTORY_SEPARATOR . basename($entityFilePath);
-			return !file_exists($proxyFilePath) || filemtime($entityFilePath) > filemtime($proxyFilePath);
+
+			if (!file_exists($proxyFilePath) || filemtime($entityFilePath) > filemtime($proxyFilePath)) {
+				return true;
+			}
+
+			// The version marker sits on the line after the opening tag
+			$header = file_get_contents($proxyFilePath, false, null, 0, 256);
+			return $header === false || ProxyCodeGenerator::readVersion($header) !== ProxyCodeGenerator::VERSION;
 		}
 		
 		/**

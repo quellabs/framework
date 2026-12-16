@@ -79,7 +79,7 @@
 		
 		/**
 		 * Create a new plan executor
-		 * @param QueryExecutor $queryExecutor The entity manager to use for execution
+		 * @param QueryExecutor $queryExecutor Supplies the stage executors and connection
 		 */
 		public function __construct(QueryExecutor $queryExecutor) {
 			$this->queryExecutor = $queryExecutor;
@@ -88,17 +88,17 @@
 			$this->constantExecutor = new ConstantRetrieveExecutor();
 			$this->tempTableExecutor = new TempTableExecutor(
 				$queryExecutor->getConnection(),
-				$queryExecutor->getEntityManager()->getEntityStore(),
-				$queryExecutor->getEntityManager()->getUnitOfWork()->getPlatformCapabilities()
+				$queryExecutor->getEntityStore(),
+				$queryExecutor->getPlatformCapabilities()
 			);
 		}
-		
+
 		/**
 		 * Returns the EntityStore object
 		 * @return EntityStore
 		 */
 		public function getEntityStore(): EntityStore {
-			return $this->queryExecutor->getEntityManager()->getEntityStore();
+			return $this->queryExecutor->getEntityStore();
 		}
 		
 		/**

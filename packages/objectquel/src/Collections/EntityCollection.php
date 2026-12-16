@@ -2,9 +2,9 @@
 	
 	namespace Quellabs\ObjectQuel\Collections;
 	
-	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
+	use Quellabs\ObjectQuel\Execution\EntityFinder;
 	
 	/**
 	 * Collection class for managing entities with lazy-loading capabilities.
@@ -13,8 +13,8 @@
 	 */
 	class EntityCollection implements CollectionInterface {
 		
-		/** @var EntityManager */
-		protected EntityManager $entity_manager;
+		/** @var EntityFinder Loads the collection on first access */
+		protected EntityFinder $entity_finder;
 		
 		/** @var Collection<T> */
 		protected Collection $collection;
@@ -30,20 +30,20 @@
 
 		/**
 		 * EntityCollection constructor.
-		 * @param EntityManager $entityManager The entity manager handling database operations
+		 * @param EntityFinder $entityFinder Loads the collection on first access
 		 * @param class-string<T> $targetEntity The fully qualified class name of the target entity
 		 * @param string $propertyName The property name in the target entity that maps to the parent id
 		 * @param mixed $id The id value of the parent entity
 		 * @param string $sortOrder Optional sort order for the collection
 		 */
 		public function __construct(
-			EntityManager $entityManager,
+			EntityFinder $entityFinder,
 			string $targetEntity,
 			string $propertyName,
 			mixed $id,
 			string $sortOrder = ''
 		) {
-			$this->entity_manager = $entityManager;
+			$this->entity_finder = $entityFinder;
 			$this->collection = new Collection($sortOrder);
 			$this->target_entity = $targetEntity;
 			$this->criteria = [$propertyName => $id];
@@ -54,14 +54,14 @@
 		 * Creates an EntityCollection matching on every component of a composite foreign
 		 * key at once — the single-column constructor only ever filters by one property,
 		 * which would silently drop the remaining components of a composite FK.
-		 * @param EntityManager $entityManager The entity manager handling database operations
+		 * @param EntityFinder $entityFinder Loads the collection on first access
 		 * @param class-string<T> $targetEntity The fully qualified class name of the target entity
 		 * @param array<string, mixed> $criteria Property name => value, every component of the foreign key
 		 * @param string $sortOrder Optional sort order for the collection
 		 * @return self<T>
 		 */
-		public static function forCriteria(EntityManager $entityManager, string $targetEntity, array $criteria, string $sortOrder = ''): self {
-			$instance = new self($entityManager, $targetEntity, '', null, $sortOrder);
+		public static function forCriteria(EntityFinder $entityFinder, string $targetEntity, array $criteria, string $sortOrder = ''): self {
+			$instance = new self($entityFinder, $targetEntity, '', null, $sortOrder);
 			$instance->criteria = $criteria;
 			return $instance;
 		}
@@ -94,7 +94,7 @@
 			
 			try {
 				// Load the entities
-				$entities = $this->entity_manager->findBy($this->target_entity, $this->criteria);
+				$entities = $this->entity_finder->findBy($this->target_entity, $this->criteria);
 				
 				// Add each found entity to the collection
 				// But first check if the entity is already present in the collection to avoid duplicates

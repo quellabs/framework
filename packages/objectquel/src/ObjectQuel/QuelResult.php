@@ -2,7 +2,7 @@
 	
 	namespace Quellabs\ObjectQuel\ObjectQuel;
 	
-	use Quellabs\ObjectQuel\EntityManager;
+	use Quellabs\ObjectQuel\EntityStore;
 	use Quellabs\ObjectQuel\Exception\EntityResolutionException;
 	use Quellabs\ObjectQuel\Exception\HydrationException;
 	use Quellabs\ObjectQuel\Exception\QuelException;
@@ -10,6 +10,8 @@
 	use Quellabs\ObjectQuel\Execution\Hydration\EntityHydrator;
 	use Quellabs\ObjectQuel\Execution\Hydration\RelationshipLoader;
 	use Quellabs\ObjectQuel\Execution\Hydration\ResultTransformer;
+	use Quellabs\ObjectQuel\Execution\EntityFinder;
+	use Quellabs\ObjectQuel\UnitOfWork;
 	
 	/**
 	 * Represents a Quel result.
@@ -70,7 +72,9 @@
 		 * Builds a QuelResult for a `retrieve` query: hydrates the raw rows
 		 * into entities/arrays, loads relationships, and applies
 		 * application-side sorting when needed.
-		 * @param EntityManager $entityManager Entity manager for data handling
+		 * @param UnitOfWork $unitOfWork Identity map the hydrated entities are registered in
+		 * @param EntityStore $entityStore Entity metadata
+		 * @param EntityFinder $entityFinder Loads lazy relations on first access
 		 * @param AstRetrieve $retrieve AST object containing query information
 		 * @param array<int, array<string, mixed>> $data Raw data from the database query
 		 * @return self
@@ -80,10 +84,10 @@
 		 * @throws \DateInvalidTimeZoneException
 		 * @throws \DateMalformedStringException
 		 */
-		public static function fromRetrieve(EntityManager $entityManager, AstRetrieve $retrieve, array $data): self {
+		public static function fromRetrieve(UnitOfWork $unitOfWork, EntityStore $entityStore, EntityFinder $entityFinder, AstRetrieve $retrieve, array $data): self {
 			// Initialize helper objects
-			$entityHydrator = new EntityHydrator($entityManager);
-			$relationshipLoader = new RelationshipLoader($entityManager, $retrieve);
+			$entityHydrator = new EntityHydrator($unitOfWork, $entityStore);
+			$relationshipLoader = new RelationshipLoader($unitOfWork, $entityStore, $entityFinder, $retrieve);
 			$resultTransformer = new ResultTransformer();
 
 			// Determine if sorting should be done in application logic

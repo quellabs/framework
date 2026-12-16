@@ -54,8 +54,8 @@
 			(new QueryNormalizer($entityStore))->transform($ast);
 			(new DateTimeParameterCoercer())->coerce($ast, $parameters);
 			(new SemanticAnalyzer($entityStore, $this->platform))->validate($ast);
-			(new QueryOptimizer($this->entityManager, $this->platform))->transform($ast, $parameters);
-			(new PaginationTransformer($this->entityManager, $this->platform))->transform($ast, $parameters);
+			(new QueryOptimizer($this->entityManager->getEntityStore(), $this->platform))->transform($ast, $parameters);
+			(new PaginationTransformer($this->entityManager->getConnection(), $this->entityManager->getEntityStore(), $this->entityManager->getConfiguration(), $this->platform))->transform($ast, $parameters);
 
 			return (new QuelToSQLRetrieve($entityStore, $parameters, $this->platform))->convertToSQL($ast);
 		}

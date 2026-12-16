@@ -3,6 +3,7 @@
 	namespace Quellabs\ObjectQuel\Tests\Universal;
 
 	use App\Entities\UserEntity;
+	use Quellabs\ObjectQuel\Collections\EntityCollection;
 	use Quellabs\ObjectQuel\EntityManager;
 	use Quellabs\ObjectQuel\Tests\ObjectQuelTestCase;
 	use Quellabs\SignalHub\SignalHubLocator;
@@ -18,28 +19,39 @@
 		 * @return void
 		 */
 		public function testDevelopmentModeEmitsOneSignalWithSqlForRetrieve(): void {
-			$configuration = $this->em->getConfiguration();
-			$configuration->setDevelopmentMode(true);
-
-			$signal = SignalHubLocator::getInstance()->getSignal('debug.database.query');
-			$this->assertNotNull($signal);
-
-			$captured = [];
-			$slot = new Slot(function (array $payload) use (&$captured): void {
-				$captured[] = $payload;
-			});
-
-			$signal->connect($slot);
-
-			try {
+			$captured = $this->captureDebugSignals(function (): void {
 				$this->em->getAll('range of u is App\Entities\UserEntity retrieve (u.username)');
-			} finally {
-				$signal->disconnect($slot);
-				$configuration->setDevelopmentMode(false);
-			}
+			});
 
 			$this->assertCount(1, $captured);
 			$this->assertNotSame([], $captured[0]['query_plan']->getSql());
+		}
+
+		/**
+		 * Loading a lazy collection on first access emits the debug signal for its query.
+		 * @return void
+		 */
+		public function testLazyCollectionLoadIsLogged(): void {
+			$user = (new UserEntity())->setUsername('lazy')->setPassword('pw');
+			$this->em->persist($user);
+			$this->em->flush();
+
+			$userId = $user->getId();
+			$this->em->clear();
+
+			// A plain retrieve leaves the posts collection lazy, which find() does not
+			$rows = $this->em->getAll('range of u is App\Entities\UserEntity retrieve (u) where u.id = :id', ['id' => $userId]);
+			$loaded = $rows[0]['u'];
+			$this->assertInstanceOf(UserEntity::class, $loaded);
+			$this->assertInstanceOf(EntityCollection::class, $loaded->posts);
+			$this->assertFalse($loaded->posts->isInitialized());
+
+			$captured = $this->captureDebugSignals(function () use ($loaded): void {
+				$loaded->posts->count();
+			});
+
+			$this->assertCount(1, $captured);
+			$this->assertStringContainsString('PostEntity', $captured[0]['query']);
 		}
 
 		/**
@@ -89,5 +101,34 @@
 			} finally {
 				$configuration->setSlowQueryLog($previousLog)->setSlowQueryThreshold($previousThreshold);
 			}
+		}
+
+		/**
+		 * Runs an action in development mode and returns the debug signal payloads it emitted.
+		 * @param callable(): void $action
+		 * @return list<array<string, mixed>>
+		 */
+		private function captureDebugSignals(callable $action): array {
+			$configuration = $this->em->getConfiguration();
+			$configuration->setDevelopmentMode(true);
+
+			$signal = SignalHubLocator::getInstance()->getSignal('debug.database.query');
+			$this->assertNotNull($signal);
+
+			$captured = [];
+			$slot = new Slot(function (array $payload) use (&$captured): void {
+				$captured[] = $payload;
+			});
+
+			$signal->connect($slot);
+
+			try {
+				$action();
+			} finally {
+				$signal->disconnect($slot);
+				$configuration->setDevelopmentMode(false);
+			}
+
+			return $captured;
 		}
 	}

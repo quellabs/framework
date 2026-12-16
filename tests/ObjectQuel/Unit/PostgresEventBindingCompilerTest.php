@@ -40,7 +40,7 @@
 			$adapter = $this->createMock(DatabaseAdapter::class);
 			$adapter->method('getRoutineMetadata')->willReturnCallback(fn(string $name) => $metadataByRoutine[$name]);
 
-			return (new EventBindingCompiler($GLOBALS['test_em'], new FakePlatformCapabilities('pgsql'), $schema, $adapter))->compile($source);
+			return (new EventBindingCompiler($GLOBALS['test_em']->getEntityStore(), new FakePlatformCapabilities('pgsql'), $schema, $adapter))->compile($source);
 		}
 
 		/**
